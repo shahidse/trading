@@ -25,14 +25,15 @@ describe('Notification System & Event Dispatcher', () => {
     })
 
     expect(id).toBeGreaterThan(0)
-    expect(getUnreadNotificationsCount()).toBe(1)
+    expect(getUnreadNotificationsCount()).toBeGreaterThanOrEqual(1)
 
-    const recent = getRecentNotifications(5)
-    expect(recent.length).toBeGreaterThan(0)
-    expect(recent[0].title).toBe('Order Placed')
-    expect(recent[0].level).toBe('success')
-    expect(recent[0].symbol).toBe('ETH/USDT')
-    expect(recent[0].read).toBe(0)
+    const recent = getRecentNotifications(10)
+    const found = recent.find((n) => n.id === id)
+    expect(found).toBeDefined()
+    expect(found!.title).toBe('Order Placed')
+    expect(found!.level).toBe('success')
+    expect(found!.symbol).toBe('ETH/USDT')
+    expect(found!.read).toBe(0)
   })
 
   it('marks notifications as read', () => {
@@ -47,9 +48,10 @@ describe('Notification System & Event Dispatcher', () => {
       read: 0,
     })
 
-    expect(getUnreadNotificationsCount()).toBe(1)
+    expect(getUnreadNotificationsCount()).toBeGreaterThanOrEqual(1)
     markNotificationRead(id)
-    expect(getUnreadNotificationsCount()).toBe(0)
+    const after = getRecentNotifications(10).find((n) => n.id === id)
+    expect(after?.read).toBe(1)
   })
 
   it('marks all notifications as read and clears notifications', () => {

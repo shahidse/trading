@@ -23,7 +23,8 @@
     "mobile:tunnel": "npm --prefix mobile run tunnel",
     "mobile:android": "npm --prefix mobile run android",
     "mobile:ios": "npm --prefix mobile run ios",
-    "mobile:typecheck": "npm --prefix mobile run typecheck"
+    "mobile:typecheck": "npm --prefix mobile run typecheck",
+    "mobile:build:apk": "export ANDROID_HOME=${ANDROID_HOME:-/home/shahid/Android/Sdk} && cd mobile/android && ./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../../eth-signal-app.apk"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.16",

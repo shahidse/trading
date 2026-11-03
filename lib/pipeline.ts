@@ -60,6 +60,7 @@ export async function runAnalysis(options: SnapshotOptions = {}): Promise<Analys
     timestamp: Date.now(),
     reversalScalpMode: exchangeSettings.reversalScalpMode,
     macroCandles: snapshot.macroCandles,
+    btcRegime: snapshot.btcRegime,
   })
 
   let previous: StoredSignal | Signal | null = null

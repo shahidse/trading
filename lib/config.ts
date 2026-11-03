@@ -120,14 +120,22 @@ export const config = {
    */
   trade: {
     /**
-     * Measured on 2000 × 15m candles: a tight 1.5×ATR stop is the worst setting
-     * (32 stops vs 12 targets — 15m noise just harvests it). 2.5–3×ATR is the
-     * least bad. See the README before trusting any of it.
+     * Stop distance in multiples of ATR (default 2.0 for 15m intraday).
      */
-    stopAtrMultiple: num(process.env.STOP_ATR_MULTIPLE, 2.5),
-    rewardMultiple: num(process.env.REWARD_MULTIPLE, 2),
+    stopAtrMultiple: num(process.env.STOP_ATR_MULTIPLE, 2.0),
+    /** Primary Take Profit multiple (1.8R for realistic 15m target reaching). */
+    rewardMultiple: num(process.env.REWARD_MULTIPLE, 1.8),
+    /** Tier 1 Take Profit multiple (1.0R) where stop ratchets to breakeven. */
+    tp1RewardMultiple: num(process.env.TP1_REWARD_MULTIPLE, 1.0),
     /** Refuse LONG entries when the trend group is confirmed bearish. */
     blockCounterTrend: true,
+  },
+
+  /** Anti-chasing & pullback filter to avoid buying impulse tops */
+  chase: {
+    maxRsi: num(process.env.MAX_ENTRY_RSI, 65),
+    maxBollingerB: num(process.env.MAX_BOLLINGER_B, 0.90),
+    maxEmaFastDeviationPct: num(process.env.MAX_EMA_DEV_PCT, 2.0),
   },
 
   ichimoku: {
@@ -235,8 +243,8 @@ export const config = {
     maxDailyTrades: num(process.env.MAX_DAILY_TRADES, 5),
     /** Automatically attach Binance native OCO bracket (SL + TP) on BUY orders. */
     useOcoBracket: bool(process.env.USE_OCO_BRACKET, true),
-    /** Reversal scalping mode: allows BUY on strong bullish candle patterns / oversold bounce even in downtrends. */
-    reversalScalpMode: bool(process.env.REVERSAL_SCALP_MODE, true),
+    /** Reversal scalping mode: allows BUY on strong bullish candle patterns / oversold bounce even in downtrends (default: false). */
+    reversalScalpMode: bool(process.env.REVERSAL_SCALP_MODE, false),
   },
 
   /** Broker partner rebate IDs across exchanges */

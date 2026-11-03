@@ -246,3 +246,8 @@ export function isValidSymbol(symbol: string): boolean {
   const norm = normalizeSymbol(symbol).toLowerCase()
   return TOP_COINS.some((c) => c.symbol.toLowerCase() === norm)
 }
+
+export function getCoinCategory(symbol: string): CoinInfo['category'] {
+  const coin = getCoinBySymbol(symbol)
+  return coin?.category ?? 'Major'
+}

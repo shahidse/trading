@@ -41,6 +41,12 @@ export const SignalHistory: React.FC<Props> = ({ signals }) => {
                 <Text style={[styles.action, { color: colors.textSubtle }]}>
                   ({item.plan.action})
                 </Text>
+                {item.plan.gate === 'overextended-chasing' && (
+                  <Text style={[styles.gateTag, { color: colors.warning }]}>[Overextended]</Text>
+                )}
+                {item.plan.gate === 'blocked-by-trend' && (
+                  <Text style={[styles.gateTag, { color: colors.bearish }]}>[Trend Block]</Text>
+                )}
               </View>
               <Text style={[styles.time, { color: colors.textMuted }]}>
                 {formatDate(item.timestamp)}
@@ -95,6 +101,10 @@ const styles = StyleSheet.create({
   action: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  gateTag: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   time: {
     fontSize: 10,

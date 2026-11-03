@@ -33,7 +33,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
   const [maxNotionalUsd, setMaxNotionalUsd] = useState('250')
   const [dailyLossLimitUsd, setDailyLossLimitUsd] = useState('100')
   const [useOcoBracket, setUseOcoBracket] = useState(true)
-  const [reversalScalpMode, setReversalScalpMode] = useState(true)
+  const [reversalScalpMode, setReversalScalpMode] = useState(false)
 
   // Notification settings
   const [tgEnabled, setTgEnabled] = useState(false)
@@ -62,7 +62,7 @@ export const SettingsModal: React.FC<Props> = ({ onClose }) => {
           setMaxNotionalUsd(String(tradesRes.settings.maxNotionalUsd))
           setDailyLossLimitUsd(String(tradesRes.settings.dailyLossLimitUsd))
           setUseOcoBracket(tradesRes.settings.useOcoBracket)
-          setReversalScalpMode(tradesRes.settings.reversalScalpMode ?? true)
+          setReversalScalpMode(tradesRes.settings.reversalScalpMode ?? false)
         }
 
         if (notifyRes?.settings) {

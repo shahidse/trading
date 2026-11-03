@@ -6,6 +6,8 @@ export type VolumeResult = {
   obvChange: number
   priceChangePct: number
   volumeRatio: number
+  /** Relative Volume: current bar volume divided by 20-period moving average. */
+  rvol: number
   divergence: 'bullish' | 'bearish' | null
   score: number
   detail: string
@@ -74,6 +76,7 @@ export function volume(candles: Candle[], opts = { lookback: 20, spikeRatio: 1.5
     obvChange: round(obvChange, 2),
     priceChangePct: round(priceChangePct, 2),
     volumeRatio: round(volumeRatio, 2),
+    rvol: round(volumeRatio, 2),
     divergence,
     score: round(score, 1),
     detail,

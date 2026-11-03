@@ -112,6 +112,20 @@ export type TradeLevels = {
   breakevenPrice?: number
 }
 
+/** Key Floor Trader Support & Resistance Levels and Pivots. */
+export type SupportResistanceInfo = {
+  high24h: number
+  low24h: number
+  pivotP: number
+  pivotR1: number
+  pivotS1: number
+  pivotR2: number
+  pivotS2: number
+  swingHigh: number | null
+  swingLow: number | null
+  detail: string
+}
+
 /** Higher timeframe (1h / 4h) macro trend context. */
 export type MacroTrendInfo = {
   timeframe: string
@@ -120,6 +134,14 @@ export type MacroTrendInfo = {
   supertrendValue: number | null
   emaAlignment: 'bullish' | 'bearish' | 'mixed' | null
   alignmentWithSignal: 'aligned' | 'counter-trend' | 'neutral'
+  detail: string
+}
+
+/** Bitcoin market regime context for altcoins. */
+export type BtcRegimeInfo = {
+  verdict: 'bullish' | 'bearish' | 'neutral'
+  change24h?: number | null
+  price?: number | null
   detail: string
 }
 
@@ -133,12 +155,22 @@ export type TradePlan = {
   /** What to do when you already hold spot ETH. */
   forHolder: string
   /**
-   * 'open'          — the setup passed the trend gate
-   * 'scalp-open'    — counter-trend bullish candle bounce executed under reversal scalping mode
-   * 'blocked-by-trend' — bullish score refused because the trend is bearish
-   * 'no-edge'       — composite is inside the neutral band
+   * 'open'                — the setup passed the trend gate
+   * 'scalp-open'          — counter-trend bullish candle bounce executed under reversal scalping mode
+   * 'blocked-by-trend'   — bullish score refused because the trend is bearish
+   * 'overextended-chasing' — bullish score refused because price is overbought / extended from EMA
+   * 'btc-regime-blocked' — altcoin BUY refused because BTC is in an acute dump
+   * 'low-volume-trap'    — breakout refused because relative volume (RVOL) is deficient
+   * 'no-edge'             — composite is inside the neutral band
    */
-  gate: 'open' | 'scalp-open' | 'blocked-by-trend' | 'no-edge'
+  gate:
+    | 'open'
+    | 'scalp-open'
+    | 'blocked-by-trend'
+    | 'overextended-chasing'
+    | 'btc-regime-blocked'
+    | 'low-volume-trap'
+    | 'no-edge'
   levels: TradeLevels | null
   /** Protective stop for an existing position, even when no entry is advised. */
   protectiveStop: number | null
@@ -171,6 +203,16 @@ export type Signal = {
   indicators: IndicatorScore[]
   /** 1h macro trend filter alignment. */
   macroTrend?: MacroTrendInfo
+  /** Daily & 24h Support / Resistance pivot levels. */
+  supportResistance?: SupportResistanceInfo
+  /** Relative Volume (15m volume / 20-period SMA). */
+  rvol?: number
+  /** True when Bollinger Bandwidth is compressed in its lowest historical quintile. */
+  squeeze?: boolean
+  /** Bitcoin regime context for altcoins. */
+  btcRegime?: BtcRegimeInfo
+  /** Coin category (Major, Meme, Layer 1, etc.). */
+  category?: string
   reasons: string[]
 }
 

@@ -107,6 +107,74 @@ export const SignalCard: React.FC<Props> = ({ signal }) => {
               <Text style={[styles.scalpText, { color: colors.primary }]}>⚡ SCALP</Text>
             </View>
           )}
+          {signal.plan.gate === 'overextended-chasing' && (
+            <View
+              style={[
+                styles.overextendedBadge,
+                {
+                  backgroundColor: colors.warningBg || '#f59e0b15',
+                  borderColor: colors.warning || '#f59e0b',
+                  borderWidth: colors.borderWidth,
+                  borderRadius: colors.borderRadiusSm,
+                },
+              ]}
+            >
+              <Text style={[styles.overextendedText, { color: colors.warning || '#f59e0b' }]}>
+                ✋ OVEREXTENDED (WAIT FOR DIP)
+              </Text>
+            </View>
+          )}
+          {signal.plan.gate === 'blocked-by-trend' && (
+            <View
+              style={[
+                styles.trendGateBadge,
+                {
+                  backgroundColor: colors.bearishBg,
+                  borderColor: colors.bearishBorder,
+                  borderWidth: colors.borderWidth,
+                  borderRadius: colors.borderRadiusSm,
+                },
+              ]}
+            >
+              <Text style={[styles.trendGateText, { color: colors.bearish }]}>
+                🛑 TREND GATE CLOSED
+              </Text>
+            </View>
+          )}
+          {signal.plan.gate === 'btc-regime-blocked' && (
+            <View
+              style={[
+                styles.trendGateBadge,
+                {
+                  backgroundColor: colors.bearishBg,
+                  borderColor: colors.bearishBorder,
+                  borderWidth: colors.borderWidth,
+                  borderRadius: colors.borderRadiusSm,
+                },
+              ]}
+            >
+              <Text style={[styles.trendGateText, { color: colors.bearish }]}>
+                🛑 BTC DUMP RISK (BLOCKED)
+              </Text>
+            </View>
+          )}
+          {signal.plan.gate === 'low-volume-trap' && (
+            <View
+              style={[
+                styles.overextendedBadge,
+                {
+                  backgroundColor: colors.warningBg || '#f59e0b15',
+                  borderColor: colors.warning || '#f59e0b',
+                  borderWidth: colors.borderWidth,
+                  borderRadius: colors.borderRadiusSm,
+                },
+              ]}
+            >
+              <Text style={[styles.overextendedText, { color: colors.warning || '#f59e0b' }]}>
+                ⚠️ LOW VOLUME TRAP
+              </Text>
+            </View>
+          )}
           {signal.macroTrend && (
             <View
               style={[
@@ -214,6 +282,35 @@ export const SignalCard: React.FC<Props> = ({ signal }) => {
             {signal.regime.thresholdMultiplier.toFixed(2)}x
           </Text>
         </View>
+        <View style={styles.gridItem}>
+          <Text style={[styles.gridLabel, { color: colors.textSubtle }]}>Relative Vol (RVOL)</Text>
+          <Text
+            style={[
+              styles.gridVal,
+              {
+                color:
+                  (signal.rvol ?? 1) >= 1.8
+                    ? colors.bullish
+                    : (signal.rvol ?? 1) < 0.8
+                    ? colors.warning
+                    : colors.text,
+              },
+            ]}
+          >
+            {signal.rvol != null ? `${signal.rvol.toFixed(1)}x` : '1.0x'}
+          </Text>
+        </View>
+        <View style={styles.gridItem}>
+          <Text style={[styles.gridLabel, { color: colors.textSubtle }]}>Range Volatility</Text>
+          <Text
+            style={[
+              styles.gridVal,
+              { color: signal.squeeze ? colors.primary : colors.text },
+            ]}
+          >
+            {signal.squeeze ? 'COILING 🌀' : 'NORMAL 💥'}
+          </Text>
+        </View>
       </View>
 
       {/* Trade Levels */}
@@ -226,7 +323,9 @@ export const SignalCard: React.FC<Props> = ({ signal }) => {
             </Text>
           </View>
           <View style={styles.levelRow}>
-            <Text style={[styles.levelLabel, { color: colors.textMuted }]}>Take Profit (2R)</Text>
+            <Text style={[styles.levelLabel, { color: colors.textMuted }]}>
+              Take Profit ({signal.plan.levels.riskReward.toFixed(1)}R)
+            </Text>
             <Text style={[styles.levelVal, { color: colors.takeProfit }]}>
               {formatPrice(signal.plan.levels.takeProfit)} (
               {formatPercent(signal.plan.levels.targetDistancePct)})
@@ -240,11 +339,137 @@ export const SignalCard: React.FC<Props> = ({ signal }) => {
             </Text>
           </View>
           <View style={styles.levelRow}>
-            <Text style={[styles.levelLabel, { color: colors.textMuted }]}>Risk : Reward</Text>
+            <Text style={[styles.levelLabel, { color: colors.textMuted }]}>Reward : Risk</Text>
             <Text style={[styles.levelVal, { color: colors.text }]}>
-              1 : {signal.plan.levels.riskReward.toFixed(1)}
+              {signal.plan.levels.riskReward.toFixed(1)} : 1
             </Text>
           </View>
+
+          {/* Staged Scale-Outs & Breakeven Stop Ratchet */}
+          {signal.plan.levels.stagedTargets && signal.plan.levels.stagedTargets.length > 0 && (
+            <View
+              style={[
+                styles.stagedContainer,
+                {
+                  backgroundColor: colors.surface2,
+                  borderColor: colors.borderSubtle,
+                  borderWidth: colors.borderWidth,
+                  borderRadius: colors.borderRadius,
+                },
+              ]}
+            >
+              <View style={styles.stagedHeader}>
+                <Text style={[styles.stagedTitle, { color: colors.textSubtle }]}>
+                  STAGED SCALE-OUTS & STOP RATCHET
+                </Text>
+                {signal.plan.levels.breakevenPrice && (
+                  <View
+                    style={[
+                      styles.beBadge,
+                      {
+                        backgroundColor: colors.primaryLight,
+                        borderColor: colors.primary,
+                        borderWidth: colors.borderWidth,
+                        borderRadius: colors.borderRadiusSm,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.beBadgeText, { color: colors.primary }]}>
+                      🛡️ BE: {formatPrice(signal.plan.levels.breakevenPrice)}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.stagedGrid}>
+                {signal.plan.levels.stagedTargets.map((t) => (
+                  <View
+                    key={t.tier}
+                    style={[
+                      styles.stagedTierBox,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.borderSubtle,
+                        borderWidth: colors.borderWidth,
+                        borderRadius: colors.borderRadiusSm,
+                      },
+                    ]}
+                  >
+                    <View style={styles.stagedTierTop}>
+                      <Text style={[styles.stagedTierLabel, { color: colors.text }]}>
+                        T{t.tier}: {t.sizePct}% size
+                      </Text>
+                      <Text style={[styles.stagedTierDist, { color: colors.takeProfit }]}>
+                        +{t.distancePct.toFixed(2)}%
+                      </Text>
+                    </View>
+                    <Text style={[styles.stagedTierPrice, { color: colors.takeProfit }]}>
+                      {formatPrice(t.price)}
+                    </Text>
+                    <Text style={[styles.stagedTierAction, { color: colors.textMuted }]}>
+                      {t.action === 'breakeven-stop'
+                        ? '🛡️ Ratchet Stop to BE'
+                        : t.action === 'trail-stop'
+                        ? '🎯 Resistance Target'
+                        : '🦅 Trailing ATR Runner'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+        </View>
+      )}
+
+      {/* Support & Resistance Pivots */}
+      {signal.supportResistance && (
+        <View
+          style={[
+            styles.srContainer,
+            {
+              backgroundColor: colors.surface2,
+              borderColor: colors.borderSubtle,
+              borderWidth: colors.borderWidth,
+              borderRadius: colors.borderRadius,
+            },
+          ]}
+        >
+          <View style={styles.srHeader}>
+            <Text style={[styles.srTitle, { color: colors.textSubtle }]}>
+              SUPPORT & RESISTANCE PIVOTS (24H)
+            </Text>
+          </View>
+          <View style={styles.srGrid}>
+            <View style={styles.srItem}>
+              <Text style={[styles.srItemLabel, { color: colors.textSubtle }]}>Pivot (P)</Text>
+              <Text style={[styles.srItemVal, { color: colors.text }]}>
+                {formatPrice(signal.supportResistance.pivotP)}
+              </Text>
+            </View>
+            <View style={styles.srItem}>
+              <Text style={[styles.srItemLabel, { color: colors.takeProfit }]}>Res 1 (R1)</Text>
+              <Text style={[styles.srItemVal, { color: colors.takeProfit }]}>
+                {formatPrice(signal.supportResistance.pivotR1)}
+              </Text>
+            </View>
+            <View style={styles.srItem}>
+              <Text style={[styles.srItemLabel, { color: colors.stopLoss }]}>Supp 1 (S1)</Text>
+              <Text style={[styles.srItemVal, { color: colors.stopLoss }]}>
+                {formatPrice(signal.supportResistance.pivotS1)}
+              </Text>
+            </View>
+            <View style={styles.srItem}>
+              <Text style={[styles.srItemLabel, { color: colors.textSubtle }]}>24h Range</Text>
+              <Text style={[styles.srItemVal, { color: colors.textMuted }]}>
+                {formatPrice(signal.supportResistance.low24h)} - {formatPrice(signal.supportResistance.high24h)}
+              </Text>
+            </View>
+          </View>
+          {signal.supportResistance.detail ? (
+            <Text style={[styles.srDetailText, { color: colors.textMuted }]}>
+              {signal.supportResistance.detail}
+            </Text>
+          ) : null}
         </View>
       )}
 
@@ -346,6 +571,24 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.5,
   },
+  overextendedBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  overextendedText: {
+    fontWeight: '800',
+    fontSize: 10,
+    letterSpacing: 0.5,
+  },
+  trendGateBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  trendGateText: {
+    fontWeight: '800',
+    fontSize: 10,
+    letterSpacing: 0.5,
+  },
   macroBadge: {
     paddingHorizontal: 6,
     paddingVertical: 4,
@@ -428,6 +671,98 @@ const styles = StyleSheet.create({
   levelVal: {
     fontSize: 12,
     fontWeight: '800',
+  },
+  stagedContainer: {
+    marginTop: 10,
+    padding: 10,
+  },
+  stagedHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  stagedTitle: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  beBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  beBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  stagedGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  stagedTierBox: {
+    flex: 1,
+    minWidth: '30%',
+    padding: 8,
+  },
+  stagedTierTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  stagedTierLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  stagedTierDist: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  stagedTierPrice: {
+    fontSize: 11,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  stagedTierAction: {
+    fontSize: 9,
+    fontWeight: '600',
+  },
+  srContainer: {
+    padding: 10,
+    marginBottom: 12,
+  },
+  srHeader: {
+    marginBottom: 8,
+  },
+  srTitle: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  srGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  srItem: {
+    flex: 1,
+    minWidth: '45%',
+  },
+  srItemLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  srItemVal: {
+    fontSize: 11,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  srDetailText: {
+    fontSize: 10,
+    marginTop: 6,
+    lineHeight: 14,
   },
   rationaleContainer: {
     borderTopWidth: 1,

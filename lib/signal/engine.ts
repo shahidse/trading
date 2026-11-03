@@ -2,8 +2,18 @@ import { config } from '@/lib/config'
 import { computeIndicators } from '@/lib/indicators'
 import { emaTrend } from '@/lib/indicators/ema-trend'
 import { supertrend } from '@/lib/indicators/supertrend'
-import type { Candle, MacroTrendInfo, RegimeInfo, Signal, SignalDirection } from '@/lib/types'
+import { getCoinCategory } from '@/lib/constants/coins'
+import type {
+  BtcRegimeInfo,
+  Candle,
+  MacroTrendInfo,
+  RegimeInfo,
+  Signal,
+  SignalDirection,
+  SupportResistanceInfo,
+} from '@/lib/types'
 import { round } from '@/lib/utils'
+import { getPriceDecimals } from '@/lib/format'
 import { buildTradePlan, trendRead } from './plan'
 import { scoreIndicators } from './scoring'
 
@@ -18,6 +28,7 @@ export type SignalContext = {
   timestamp?: number
   reversalScalpMode?: boolean
   macroCandles?: Candle[]
+  btcRegime?: BtcRegimeInfo | null
 }
 
 /** Compute higher timeframe macro trend filter (e.g. 15m for 1m scalp, 1h for 15m intraday, 4h/1d for swing). */
@@ -93,6 +104,49 @@ export function computeMacroTrend(
   }
 }
 
+/** Calculate 24h rolling Pivot Points and key Support/Resistance levels. */
+export function computeSupportResistance(candles: Candle[], price: number): SupportResistanceInfo {
+  const windowBars = Math.min(candles.length, 96) // 96 x 15m = 24h
+  const sample = candles.slice(-windowBars)
+
+  let high24h = price
+  let low24h = price
+
+  for (const c of sample) {
+    if (c.high > high24h) high24h = c.high
+    if (c.low < low24h) low24h = c.low
+  }
+
+  const lastClose = sample[sample.length - 1]?.close ?? price
+
+  // Floor Trader Standard Pivot Points:
+  const pivotP = (high24h + low24h + lastClose) / 3
+  const pivotR1 = 2 * pivotP - low24h
+  const pivotS1 = 2 * pivotP - high24h
+  const pivotR2 = pivotP + (high24h - low24h)
+  const pivotS2 = pivotP - (high24h - low24h)
+
+  // Local swing high/low (excluding latest unconfirmed bar):
+  const swingBars = candles.slice(-Math.min(candles.length, 25), -1)
+  const swingHigh = swingBars.length > 0 ? Math.max(...swingBars.map((b) => b.high)) : null
+  const swingLow = swingBars.length > 0 ? Math.min(...swingBars.map((b) => b.low)) : null
+
+  const dec = getPriceDecimals(price)
+
+  return {
+    high24h: round(high24h, dec),
+    low24h: round(low24h, dec),
+    pivotP: round(pivotP, dec),
+    pivotR1: round(pivotR1, dec),
+    pivotS1: round(pivotS1, dec),
+    pivotR2: round(pivotR2, dec),
+    pivotS2: round(pivotS2, dec),
+    swingHigh: swingHigh != null ? round(swingHigh, dec) : null,
+    swingLow: swingLow != null ? round(swingLow, dec) : null,
+    detail: `24h High $${round(high24h, dec)} · Low $${round(low24h, dec)} · Pivot $${round(pivotP, dec)} · R1 $${round(pivotR1, dec)} · S1 $${round(pivotS1, dec)}`,
+  }
+}
+
 /** Thresholds scaled by the ATR volatility multiplier. */
 export function effectiveThresholds(regime: RegimeInfo): { long: number; short: number } {
   return {
@@ -143,8 +197,18 @@ export function generateSignal(candles: Candle[], ctx: SignalContext = {}): Sign
   // Macro Trend Filter
   const macroTrend = computeMacroTrend(ctx.macroCandles, direction, macroTf)
 
+  // Compute Support / Resistance and Pivot Levels
+  const supportResistance = candles.length >= 10 ? computeSupportResistance(candles, price) : undefined
+  const bollingerPercentB = bundle.bollinger?.percentB ?? null
+  const bollingerSqueeze = bundle.bollinger?.squeeze ?? null
+  const emaFast = bundle.emaTrend?.emaFast ?? null
+  const emaDeviationPct = emaFast && emaFast > 0 ? (price - emaFast) / emaFast : null
+  const rvol = bundle.volume?.rvol ?? bundle.volume?.volumeRatio ?? null
+  const activeSymbol = ctx.symbol ?? config.symbol
+  const category = getCoinCategory(activeSymbol)
+
   // Concrete, actionable levels — including the trend gate that refuses to buy
-  // into a confirmed downtrend, and the Reversal Scalper for bullish candle bounces.
+  // into a confirmed downtrend, anti-chasing, BTC regime gate, and category targets.
   const plan = buildTradePlan({
     direction,
     price,
@@ -155,10 +219,18 @@ export function generateSignal(candles: Candle[], ctx: SignalContext = {}): Sign
     patternScore: bundle.patterns?.score,
     patternNames: bundle.patterns?.patterns.map((p) => p.label) ?? [],
     rsiValue: bundle.rsi?.value ?? null,
+    bollingerPercentB,
+    bollingerSqueeze,
+    rvol,
+    btcRegime: ctx.btcRegime,
+    category,
+    symbol: activeSymbol,
+    emaDeviationPct,
     supertrend: bundle.supertrend,
     macroTrend,
     reversalScalpMode: ctx.reversalScalpMode ?? config.exchange.reversalScalpMode,
     timeframe,
+    supportResistance,
   })
 
   const summary: string[] = []
@@ -171,18 +243,32 @@ export function generateSignal(candles: Candle[], ctx: SignalContext = {}): Sign
       `No edge — composite ${composite} inside ${thresholdsUsed.short}…${thresholdsUsed.long}`,
     )
   }
+  if (rvol != null) {
+    summary.push(`RVOL: ${rvol.toFixed(2)}x (${rvol >= 1.8 ? 'High Volume' : rvol < 0.8 ? 'Low Volume' : 'Normal'})`)
+  }
+  if (bollingerSqueeze) {
+    summary.push('Volatility Squeeze: Coiling (Bandwidth compressed)')
+  }
+  if (ctx.btcRegime) {
+    summary.push(`BTC Regime: ${ctx.btcRegime.detail}`)
+  }
   if (macroTrend) {
     summary.push(`Macro (1h): ${macroTrend.detail} (${macroTrend.alignmentWithSignal})`)
   }
+  if (supportResistance) {
+    summary.push(`S/R: ${supportResistance.detail}`)
+  }
   summary.push(...reasons)
 
+  const dec = getPriceDecimals(price)
+
   return {
-    symbol: ctx.symbol ?? config.symbol,
+    symbol: activeSymbol,
     timeframe: ctx.timeframe ?? config.timeframe,
     direction,
     score: composite,
     confidence: round(Math.abs(composite), 1),
-    price: round(price, 2),
+    price: round(price, dec),
     chainlinkPrice: ctx.chainlinkPrice ?? null,
     divergencePct: ctx.divergencePct ?? null,
     timestamp: ctx.timestamp ?? Date.now(),
@@ -192,6 +278,11 @@ export function generateSignal(candles: Candle[], ctx: SignalContext = {}): Sign
     plan,
     indicators,
     macroTrend,
+    supportResistance,
+    rvol: rvol != null ? round(rvol, 2) : undefined,
+    squeeze: bollingerSqueeze ?? false,
+    btcRegime: ctx.btcRegime ?? undefined,
+    category,
     reasons: summary,
   }
 }

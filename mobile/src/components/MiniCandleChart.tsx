@@ -120,6 +120,18 @@ export const MiniCandleChart: React.FC<Props> = ({
               strokeWidth="1.6"
               strokeDasharray="6 3"
             />
+            {/* Breakeven Ratchet Line */}
+            {levels.breakevenPrice && (
+              <Line
+                x1="0"
+                y1={getY(levels.breakevenPrice)}
+                x2={svgWidth}
+                y2={getY(levels.breakevenPrice)}
+                stroke={colors.primary}
+                strokeWidth="1.2"
+                strokeDasharray="3 3"
+              />
+            )}
             {/* Entry Line */}
             <Line
               x1="0"
@@ -196,6 +208,14 @@ export const MiniCandleChart: React.FC<Props> = ({
               Entry {formatPrice(levels.entry)}
             </Text>
           </View>
+          {levels.breakevenPrice && (
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
+              <Text style={[styles.legendText, { color: colors.textMuted }]}>
+                BE {formatPrice(levels.breakevenPrice)}
+              </Text>
+            </View>
+          )}
           <View style={styles.legendItem}>
             <View style={[styles.legendDot, { backgroundColor: colors.stopLoss }]} />
             <Text style={[styles.legendText, { color: colors.textMuted }]}>

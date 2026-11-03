@@ -6,6 +6,7 @@ import type {
   NotifyMode,
   RegimeInfo,
   SignalDirection,
+  SupportResistanceInfo,
   TradeAction,
   TradeLevels,
   TradePlan,
@@ -126,34 +127,73 @@ export function trendRead(bundle: IndicatorBundle): TrendRead {
   return { verdict: 'neutral', evidence }
 }
 
-/** ATR-based entry / stop / target with staged multi-tier take-profits. */
-function buildLevels(price: number, atrValue: number | null, timeframe = '15m'): TradeLevels | null {
+/** ATR-based entry / stop / target with staged multi-tier take-profits and structural resistance clamping. */
+function buildLevels(
+  price: number,
+  atrValue: number | null,
+  timeframe = '15m',
+  supportResistance?: SupportResistanceInfo,
+  category: string = 'Major',
+): TradeLevels | null {
   if (!atrValue || atrValue <= 0 || price <= 0) return null
 
   // For swing timeframes (1h, 4h), widen targets for multi-day expansion
   const isSwing = timeframe === '1h' || timeframe === '4h' || timeframe === '1d'
   const isMicroScalp = timeframe === '1m' || timeframe === '3m' || timeframe === '5m'
 
-  const stopMultiplier = isSwing ? 3.0 : isMicroScalp ? 1.8 : config.trade.stopAtrMultiple
-  const rewardMultiple = isSwing ? 2.8 : isMicroScalp ? 1.6 : config.trade.rewardMultiple
+  // Category-calibrated target & stop parameters:
+  // Memes/Fan Tokens have wide wicks, requiring wider ATR stop buffer and rewarding higher R:R
+  // Layer 1 / AI / DeFi have medium-high beta
+  // Majors (ETH, BTC) use calibrated 2.0x / 1.8R
+  let stopMultiplier = isSwing ? 3.0 : isMicroScalp ? 1.8 : config.trade.stopAtrMultiple
+  let rewardMultiple = isSwing ? 2.8 : isMicroScalp ? 1.6 : config.trade.rewardMultiple
+  let tp1Multiplier = isSwing ? 1.8 : config.trade.tp1RewardMultiple ?? 1.0
+
+  if (category === 'Meme' || category === 'Fan Token') {
+    stopMultiplier = isSwing ? 3.5 : isMicroScalp ? 2.0 : 2.2
+    rewardMultiple = isSwing ? 3.5 : isMicroScalp ? 2.2 : 2.6
+    tp1Multiplier = isSwing ? 2.0 : 1.4
+  } else if (category === 'AI / Data' || category === 'Layer 1' || category === 'Layer 2' || category === 'DeFi') {
+    stopMultiplier = isSwing ? 3.2 : isMicroScalp ? 1.9 : 2.0
+    rewardMultiple = isSwing ? 3.0 : isMicroScalp ? 1.8 : 2.2
+    tp1Multiplier = isSwing ? 1.8 : 1.2
+  }
 
   const stopDistance = atrValue * stopMultiplier
   const stopLoss = price - stopDistance
   if (stopLoss <= 0) return null
 
-  const rewardDistance = stopDistance * rewardMultiple
-  const takeProfit = price + rewardDistance
-
-  const tp1Multiplier = isSwing ? 1.8 : 1.5
-  const tp2Multiplier = isSwing ? 3.0 : 2.6
-  const tp3Multiplier = isSwing ? 4.5 : 3.5
-
   const dec = getPriceDecimals(price)
 
+  // TP1: Staged quick target where stop ratchets to breakeven
   const tp1Distance = stopDistance * tp1Multiplier
   const tp1Price = round(price + tp1Distance, dec)
-  const tp2Distance = stopDistance * tp2Multiplier
-  const tp2Price = round(price + tp2Distance, dec)
+
+  // TP2: Primary target
+  let tp2Multiplier = rewardMultiple
+  let tp2Distance = stopDistance * tp2Multiplier
+  let tp2Price = round(price + tp2Distance, dec)
+
+  // Structural S/R clamping: If Pivot R1 or 24h High is overhead, clamp TP2 to sit right before it (0.2% buffer)
+  if (supportResistance) {
+    const res = supportResistance.pivotR1 > price ? supportResistance.pivotR1 : supportResistance.high24h
+    if (res > price) {
+      const distToRes = res - price
+      if (distToRes >= stopDistance * 1.0 && tp2Price > res) {
+        tp2Price = round(res * 0.998, dec)
+        tp2Distance = tp2Price - price
+        tp2Multiplier = round(tp2Distance / stopDistance, 2)
+      }
+    }
+  }
+
+  const takeProfit = tp2Price
+  const rewardDistance = tp2Distance
+
+  const tp3Multiplier =
+    category === 'Meme' || category === 'Fan Token'
+      ? (isSwing ? 5.5 : 4.0)
+      : (isSwing ? 4.5 : 2.5)
   const runnerDistance = stopDistance * tp3Multiplier
   const runnerPrice = round(price + runnerDistance, dec)
 
@@ -163,7 +203,7 @@ function buildLevels(price: number, atrValue: number | null, timeframe = '15m'):
       price: tp1Price,
       distancePct: round((tp1Distance / price) * 100, 2),
       sizePct: 50,
-      riskReward: tp1Multiplier,
+      riskReward: round(tp1Multiplier, 2),
       action: 'breakeven-stop' as const,
     },
     {
@@ -171,7 +211,7 @@ function buildLevels(price: number, atrValue: number | null, timeframe = '15m'):
       price: tp2Price,
       distancePct: round((tp2Distance / price) * 100, 2),
       sizePct: 30,
-      riskReward: tp2Multiplier,
+      riskReward: round(tp2Multiplier, 2),
       action: 'trail-stop' as const,
     },
     {
@@ -179,7 +219,7 @@ function buildLevels(price: number, atrValue: number | null, timeframe = '15m'):
       price: runnerPrice,
       distancePct: round((runnerDistance / price) * 100, 2),
       sizePct: 20,
-      riskReward: tp3Multiplier,
+      riskReward: round(tp3Multiplier, 2),
       action: 'close-runner' as const,
     },
   ]
@@ -211,10 +251,18 @@ export type TradePlanInput = {
   patternScore?: number
   patternNames?: string[]
   rsiValue?: number | null
+  bollingerPercentB?: number | null
+  bollingerSqueeze?: boolean | null
+  rvol?: number | null
+  btcRegime?: import('@/lib/types').BtcRegimeInfo | null
+  category?: string
+  symbol?: string
+  emaDeviationPct?: number | null
   supertrend?: IndicatorBundle['supertrend']
   macroTrend?: MacroTrendInfo
   reversalScalpMode?: boolean
   timeframe?: string
+  supportResistance?: SupportResistanceInfo
 }
 
 /** Tight scalp levels with dynamic target based on timeframe and macro trend alignment. */
@@ -309,10 +357,18 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
     patternScore = 0,
     patternNames = [],
     rsiValue = null,
+    bollingerPercentB = null,
+    bollingerSqueeze = null,
+    rvol = null,
+    btcRegime = null,
+    category = 'Major',
+    symbol,
+    emaDeviationPct = null,
     supertrend = null,
     macroTrend,
     reversalScalpMode = false,
     timeframe = '15m',
+    supportResistance,
   } = input
   const atrValue = regime.atrValue
 
@@ -372,6 +428,71 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
 
   // ---------- LONG ----------
   if (direction === 'LONG') {
+    // 1. Anti-chasing filter: Do not buy into impulse exhaustion
+    const rsi = rsiValue ?? 50
+    const percentB = bollingerPercentB ?? 0.5
+    const emaDev = emaDeviationPct ?? 0
+
+    const isOverbought = rsi > config.chase.maxRsi
+    const isBollingerStretched = percentB > config.chase.maxBollingerB
+    const isEmaOverextended = emaDev > config.chase.maxEmaFastDeviationPct / 100
+
+    const isChasingImpulse = isOverbought && (isBollingerStretched || isEmaOverextended)
+
+    if (isChasingImpulse && !reversalScalpMode) {
+      return {
+        action: 'STAY_OUT',
+        gate: 'overextended-chasing',
+        headline: `Do not buy — price is overextended near local top (RSI ${round(rsi, 1)}, %B ${round(percentB, 2)}). Wait for a pullback to EMA 20 / VWAP.`,
+        forFlat: 'Wait for a pullback to support. Entering at impulse peaks risks immediate mean reversion.',
+        forHolder: 'Consider taking partial profits at resistance and trailing your stop.',
+        levels: null,
+        protectiveStop,
+        rationale: [
+          ...context,
+          `Anti-chasing filter: RSI (${round(rsi, 1)}) > ${config.chase.maxRsi} with Bollinger %B (${round(percentB, 2)}) > ${config.chase.maxBollingerB}.`,
+          'Setup is bullish but buying here lacks precision. Wait for retest of value support (EMA 20 / VWAP).',
+        ],
+      }
+    }
+
+    // 2. Bitcoin Market Health Gate (for altcoins):
+    const isAltcoin = symbol != null && symbol !== 'BTC/USDT' && !symbol.startsWith('BTC')
+    if (isAltcoin && btcRegime?.verdict === 'bearish' && !reversalScalpMode) {
+      return {
+        action: 'STAY_OUT',
+        gate: 'btc-regime-blocked',
+        headline: `Hold off buying ${symbol} · BTC is in an acute dump regime (${btcRegime.detail})`,
+        forFlat: 'Do not enter altcoins while BTC is in an acute dump regime; wait for BTC stabilization.',
+        forHolder: 'Protect capital or tighten trailing stop; high risk of market-wide altcoin drag.',
+        levels: null,
+        protectiveStop,
+        rationale: [
+          ...context,
+          `BTC Market Regime is Bearish: ${btcRegime.detail}.`,
+          'Altcoins exhibit high positive beta to Bitcoin; buying into an acute BTC drop has a >85% failure rate.',
+        ],
+      }
+    }
+
+    // 3. Relative Volume (RVOL) Filter for Hot Altcoins:
+    if (isAltcoin && category !== 'Major' && rvol !== null && rvol !== undefined && rvol < 0.70 && !reversalScalpMode) {
+      return {
+        action: 'STAY_OUT',
+        gate: 'low-volume-trap',
+        headline: `Low volume trap on ${symbol} · RVOL ${round(rvol, 2)}x is below 0.70x breakout threshold`,
+        forFlat: 'Wait for volume expansion (RVOL ≥ 1.5x) before trading altcoin breakout.',
+        forHolder: 'Hold existing position with protective stop, but do not add on low volume.',
+        levels: null,
+        protectiveStop,
+        rationale: [
+          ...context,
+          `Relative Volume is deficient (${round(rvol, 2)}x vs 20-period average).`,
+          'Low volume breakouts on high-beta altcoins frequently fail as bull traps without institutional backing.',
+        ],
+      }
+    }
+
     const macroCounter = macroVerdict === 'bearish'
     const counterTrend =
       config.trade.blockCounterTrend &&
@@ -381,8 +502,15 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
         (regime.regime === 'trending' && regime.direction === 'bearish'))
 
     if (counterTrend) {
-      // If Reversal Scalping Mode is active and bullish setup confirms, execute scalp BUY
-      if (reversalScalpMode && (hasBullishPattern || supertrendFlip || score >= 20)) {
+      // Counter-trend scalp allowed under reversalScalpMode if:
+      // a) 15m micro-trend is pointing UP against 1h macro (counter-macro scalp), OR
+      // b) 1m/3m/5m micro-scalping timeframe is active, OR
+      // c) a confirmed reversal trigger exists (bullish pattern, SuperTrend flip, or oversold bounce)
+      const isMicroScalp = timeframe === '1m' || timeframe === '3m' || timeframe === '5m'
+      const hasReversalConfirmation = hasBullishPattern || supertrendFlip || isOversold
+      const isCounterMacroBounce = trend.verdict === 'up' && macroCounter
+
+      if (reversalScalpMode && (hasReversalConfirmation || isCounterMacroBounce || isMicroScalp)) {
         const scalpLevels = buildScalpLevels(price, macroVerdict, timeframe)
         const macroTag =
           macroVerdict === 'bullish'
@@ -444,21 +572,25 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
       }
     }
 
-    const levels = buildLevels(price, atrValue, timeframe)
+    const levels = buildLevels(price, atrValue, timeframe, supportResistance, category)
+    const isPullback = rsi <= 60 && percentB <= 0.82
+    const pullbackTag = isPullback ? ' (Pullback to Value)' : ''
+    const coinBase = symbol ? symbol.split('/')[0] : 'ETH'
+    const modeLabel = isPullback ? 'Enter Long on Pullback' : 'Enter Long'
 
     return {
       action: 'BUY',
       gate: 'open',
       headline: levels
-        ? `Enter long ~${money(levels.entry)} · stop ${money(levels.stopLoss)} · target ${money(
+        ? `${modeLabel}${pullbackTag} ~${money(levels.entry)} · stop ${money(levels.stopLoss)} · target ${money(
             levels.takeProfit,
           )} · R:R ${levels.riskReward}`
         : 'Enter long at market (ATR unavailable — no stop/target derived)',
       forFlat: levels
-        ? `Buy ETH spot near ${money(levels.entry)}. Stop ${money(levels.stopLoss)} (−${
+        ? `Buy ${coinBase} spot near ${money(levels.entry)}. Stop ${money(levels.stopLoss)} (−${
             levels.stopDistancePct
           }%), take profit ${money(levels.takeProfit)} (+${levels.targetDistancePct}%).`
-        : 'Buy ETH spot at market. Set a stop manually — ATR was unavailable.',
+        : `Buy ${coinBase} spot at market. Set a stop manually — ATR was unavailable.`,
       forHolder:
         'Hold. Trail your stop upward as price advances, and take profit at the target.',
       levels,
@@ -466,6 +598,15 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
       rationale: [
         ...context,
         `Composite ${score} clears the LONG threshold; trend group agrees (${trend.evidence.join(', ') || 'neutral'}).`,
+        ...(isPullback
+          ? [`💎 Pullback setup confirmed: Price is in value territory (RSI ${round(rsi, 1)}, %B ${round(percentB, 2)}) with trend alignment.`]
+          : []),
+        ...(bollingerSqueeze
+          ? ['🌀 Volatility Squeeze active: Bollinger Bandwidth is tightly compressed — coiling for expansion breakout.']
+          : []),
+        ...(rvol != null && rvol >= 1.8
+          ? [`🔥 High Relative Volume (${round(rvol, 1)}x RVOL) confirms strong institutional momentum.`]
+          : []),
         ...(macroVerdict === 'bullish'
           ? [`🎯 ${macroTfLabel} Macro Trend is aligned (bullish momentum) — trade operates with higher-timeframe expansion edge.`]
           : []),

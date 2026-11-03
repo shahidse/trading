@@ -79,6 +79,21 @@ export function TradePlanCard({ plan }: { plan: TradePlan }) {
           <span className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-warn">
             Trend gate closed
           </span>
+        ) : plan.gate === 'overextended-chasing' ? (
+          <span className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-warn flex items-center gap-1.5">
+            <span>✋</span>
+            <span>Overextended (Wait for Dip)</span>
+          </span>
+        ) : plan.gate === 'btc-regime-blocked' ? (
+          <span className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-down flex items-center gap-1.5">
+            <span>🛑</span>
+            <span>BTC Dump Risk (Altcoins Blocked)</span>
+          </span>
+        ) : plan.gate === 'low-volume-trap' ? (
+          <span className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-warn flex items-center gap-1.5">
+            <span>⚠️</span>
+            <span>Low Volume Trap (RVOL &lt; 0.70x)</span>
+          </span>
         ) : plan.gate === 'scalp-open' ? (
           <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-up flex items-center gap-1.5">
             <span>⚡</span>

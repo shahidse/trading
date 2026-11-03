@@ -428,5 +428,92 @@ describe('shouldAlert', () => {
     // Headline must reflect distinct prices, not identical $0.08
     expect(plan.headline).not.toContain('stop $0.08 · target $0.08')
   })
+
+  it('refuses to BUY an altcoin when BTC market regime is bearish', () => {
+    const plan = buildTradePlan({
+      direction: 'LONG',
+      price: 150,
+      score: 55,
+      symbol: 'SOL/USDT',
+      category: 'Major',
+      regime: bullishRegime,
+      confluence,
+      trend: { verdict: 'up', evidence: ['EMAs stacked bullish'] },
+      btcRegime: {
+        verdict: 'bearish',
+        change24h: -4.5,
+        detail: 'BTC dropping (-1.2% over 2 bars, below 20 EMA)',
+      },
+    })
+
+    expect(plan.action).toBe('STAY_OUT')
+    expect(plan.gate).toBe('btc-regime-blocked')
+    expect(plan.headline).toContain('BTC is in an acute dump regime')
+  })
+
+  it('refuses to BUY an altcoin breakout on deficient RVOL (< 0.70x)', () => {
+    const plan = buildTradePlan({
+      direction: 'LONG',
+      price: 0.00002,
+      score: 50,
+      symbol: 'PEPE/USDT',
+      category: 'Meme',
+      rvol: 0.45,
+      regime: bullishRegime,
+      confluence,
+      trend: { verdict: 'up', evidence: ['EMAs stacked bullish'] },
+    })
+
+    expect(plan.action).toBe('STAY_OUT')
+    expect(plan.gate).toBe('low-volume-trap')
+    expect(plan.headline).toContain('Low volume trap')
+  })
+
+  it('calibrates wider reward multiples for Meme coins vs Majors', () => {
+    const memePlan = buildTradePlan({
+      direction: 'LONG',
+      price: 100,
+      score: 50,
+      symbol: 'DOGE/USDT',
+      category: 'Meme',
+      rvol: 2.5,
+      regime: bullishRegime,
+      confluence,
+      trend: { verdict: 'up', evidence: ['EMAs stacked bullish'] },
+    })
+
+    const majorPlan = buildTradePlan({
+      direction: 'LONG',
+      price: 100,
+      score: 50,
+      symbol: 'ETH/USDT',
+      category: 'Major',
+      rvol: 2.5,
+      regime: bullishRegime,
+      confluence,
+      trend: { verdict: 'up', evidence: ['EMAs stacked bullish'] },
+    })
+
+    expect(memePlan.levels).not.toBeNull()
+    expect(majorPlan.levels).not.toBeNull()
+    expect(memePlan.levels!.riskReward).toBeGreaterThan(majorPlan.levels!.riskReward)
+    expect(memePlan.rationale.join(' ')).toContain('High Relative Volume')
+  })
+
+  it('identifies volatility squeeze coil in rationale', () => {
+    const plan = buildTradePlan({
+      direction: 'LONG',
+      price: 2500,
+      score: 50,
+      symbol: 'ETH/USDT',
+      category: 'Major',
+      bollingerSqueeze: true,
+      regime: bullishRegime,
+      confluence,
+      trend: { verdict: 'up', evidence: ['EMAs stacked bullish'] },
+    })
+
+    expect(plan.rationale.join(' ')).toContain('Volatility Squeeze active')
+  })
 })
 

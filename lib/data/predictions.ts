@@ -1,6 +1,7 @@
 import { TOP_COINS, type CoinInfo } from '@/lib/constants/coins'
 import { fetchMultipleTickers } from './binance'
 import { round } from '@/lib/utils'
+import { getPriceDecimals } from '@/lib/format'
 
 export type FutureGainHorizon = '24H' | '3_DAYS' | '7_DAYS'
 
@@ -194,17 +195,18 @@ export async function getFutureCoinPredictions(): Promise<PredictionsPayload> {
     const predictedGainPctMin = round(baseGainMin, 1)
     const predictedGainPctMax = round(baseGainMax, 1)
 
-    // 4. Exact Price Targets
-    const targetPriceLow = round(price * (1 + predictedGainPctMin / 100), price < 1 ? 6 : 2)
-    const targetPriceHigh = round(price * (1 + predictedGainPctMax / 100), price < 1 ? 6 : 2)
+    // 4. Exact Price Targets with dynamic price magnitude decimals
+    const dec = getPriceDecimals(price)
+    const targetPriceLow = round(price * (1 + predictedGainPctMin / 100), dec)
+    const targetPriceHigh = round(price * (1 + predictedGainPctMax / 100), dec)
 
     // Recommended Accumulation / Entry Zone
-    const entryLow = round(Math.min(price * 0.985, low), price < 1 ? 6 : 2)
-    const entryHigh = round(Math.max(price * 1.01, price), price < 1 ? 6 : 2)
+    const entryLow = round(Math.min(price * 0.985, low), dec)
+    const entryHigh = round(Math.max(price * 1.01, price), dec)
 
     // Dynamic Stop Loss based on ATR/volatility
     const stopDistancePct = Math.min(Math.max(round(volatilityPct * 0.65 + 2.5, 1), 3.2), 9.0)
-    const stopLossPrice = round(price * (1 - stopDistancePct / 100), price < 1 ? 6 : 2)
+    const stopLossPrice = round(price * (1 - stopDistancePct / 100), dec)
 
     // Risk to Reward Ratio
     const riskRewardRatio = round(predictedGainPctMin / stopDistancePct, 1)

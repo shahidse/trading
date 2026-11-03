@@ -34,10 +34,14 @@ export type ScannedHotCoin = {
   expectedGainMaxPer1k: number
   riskLevel: 'LOW' | 'MEDIUM' | 'HIGH'
   rank: number
+  rvolEstimate?: number
+  isSqueezeCoil?: boolean
 }
 
 export type ScannerResult = {
   timestamp: number
+  btcMarketBias?: 'bullish' | 'bearish' | 'neutral'
+  btcChange24h?: number
   allCoins: ScannedHotCoin[]
   hotCoins: ScannedHotCoin[]
   topGainers: ScannedHotCoin[]
@@ -58,6 +62,11 @@ export async function scanHotCoins(): Promise<ScannerResult> {
   const symbols = TOP_COINS.map((c) => c.symbol)
   const tickers = await fetchMultipleTickers(symbols)
 
+  const btcTicker = tickers['BTC/USDT']
+  const btcChange24h = btcTicker?.change24h ?? 0
+  const btcMarketBias: 'bullish' | 'bearish' | 'neutral' =
+    btcChange24h <= -3.0 ? 'bearish' : btcChange24h >= 2.0 ? 'bullish' : 'neutral'
+
   const scanned: ScannedHotCoin[] = []
 
   for (const coin of TOP_COINS) {
@@ -74,6 +83,9 @@ export async function scanHotCoins(): Promise<ScannerResult> {
     const rangePositionPct = range > 0 ? round(((price - low) / range) * 100, 1) : 50
     const volatilityPct = low > 0 ? round(((high - low) / low) * 100, 2) : 0
 
+    // Volatility Squeeze / Range Compression detection:
+    const isSqueezeCoil = volatilityPct <= 4.0 && quoteVolume >= 8_000_000 && Math.abs(change24h) <= 3.5
+
     // Heat & Breakout Probability Algorithm:
     // 1. Proximity to 24h High (0 - 35 pts) - pressing resistance
     let rangeScore = 0
@@ -81,6 +93,8 @@ export async function scanHotCoins(): Promise<ScannerResult> {
     else if (rangePositionPct >= 80) rangeScore = 28
     else if (rangePositionPct >= 70) rangeScore = 20
     else if (rangePositionPct <= 30 && change24h > -5) rangeScore = 15 // Squeeze at support
+
+    if (isSqueezeCoil) rangeScore += 8
 
     // 2. Momentum & Velocity (0 - 35 pts) - sweet spot is +3% to +20%
     let momentumScore = 0
@@ -106,7 +120,13 @@ export async function scanHotCoins(): Promise<ScannerResult> {
     let categoryBonus = 0
     if (coin.category === 'Meme' || coin.category === 'AI / Data') categoryBonus = 5
 
-    const rawHeat = rangeScore + momentumScore + volumeScore + categoryBonus
+    // BTC Dump Penalty for Altcoins:
+    let btcPenalty = 0
+    if (btcMarketBias === 'bearish' && coin.category !== 'Major' && rangePositionPct >= 80) {
+      btcPenalty = 12 // Suppress high-range breakout chasing during BTC dump
+    }
+
+    const rawHeat = rangeScore + momentumScore + volumeScore + categoryBonus - btcPenalty
     const heatScore = Math.min(Math.max(rawHeat, 10), 99)
 
     // Determine Signal Archetype
@@ -119,6 +139,9 @@ export async function scanHotCoins(): Promise<ScannerResult> {
     } else if (change24h >= 5 && heatScore >= 65) {
       signalType = 'MOMENTUM_SURGE'
       signalHeadline = `Strong trend momentum (+${round(change24h, 1)}% 24h)`
+    } else if (isSqueezeCoil && heatScore >= 55) {
+      signalType = 'PRE_PUMP_ACCUMULATION'
+      signalHeadline = '🌀 Volatility Squeeze Coil: Range compressed with volume backing'
     } else if (quoteVolume >= 5_000_000 && rangePositionPct <= 45 && change24h >= -4 && change24h <= 4) {
       signalType = 'PRE_PUMP_ACCUMULATION'
       signalHeadline = 'Quiet volume accumulation near support'
@@ -246,6 +269,7 @@ export async function scanHotCoins(): Promise<ScannerResult> {
       expectedGainMaxPer1k,
       riskLevel,
       rank: 0,
+      isSqueezeCoil,
     })
   }
 
@@ -276,6 +300,8 @@ export async function scanHotCoins(): Promise<ScannerResult> {
 
   return {
     timestamp: Date.now(),
+    btcMarketBias,
+    btcChange24h: round(btcChange24h, 2),
     allCoins: scanned,
     hotCoins: scanned,
     topGainers,

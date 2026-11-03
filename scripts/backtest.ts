@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   console.log(`Signals          : LONG ${result.signalCounts.LONG} · SHORT ${result.signalCounts.SHORT} · NEUTRAL ${result.signalCounts.NEUTRAL}`)
   console.log(`Trades           : ${result.trades.length}`)
   console.log(
-    `Exits            : stop ${result.exits.stop} · target ${result.exits.target} · ` +
+    `Exits            : stop ${result.exits.stop} · target ${result.exits.target} · breakeven ${result.exits.breakeven ?? 0} · ` +
       `signal ${result.exits.signal} · still open ${result.exits['end-of-data']}`,
   )
   console.log(`Blocked by gate  : ${result.blockedEntries} bullish entries refused`)

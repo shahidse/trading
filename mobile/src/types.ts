@@ -59,6 +59,20 @@ export type TradeLevels = {
   breakevenPrice?: number
 }
 
+/** Key Floor Trader Support & Resistance Levels and Pivots. */
+export type SupportResistanceInfo = {
+  high24h: number
+  low24h: number
+  pivotP: number
+  pivotR1: number
+  pivotS1: number
+  pivotR2: number
+  pivotS2: number
+  swingHigh: number | null
+  swingLow: number | null
+  detail: string
+}
+
 export type MacroTrendInfo = {
   timeframe: string
   verdict: 'bullish' | 'bearish' | 'neutral'
@@ -69,12 +83,26 @@ export type MacroTrendInfo = {
   detail: string
 }
 
+export type BtcRegimeInfo = {
+  verdict: 'bullish' | 'bearish' | 'neutral'
+  change24h?: number | null
+  price?: number | null
+  detail: string
+}
+
 export type TradePlan = {
   action: TradeAction
   headline: string
   forFlat: string
   forHolder: string
-  gate: 'open' | 'scalp-open' | 'blocked-by-trend' | 'no-edge'
+  gate:
+    | 'open'
+    | 'scalp-open'
+    | 'blocked-by-trend'
+    | 'overextended-chasing'
+    | 'btc-regime-blocked'
+    | 'low-volume-trap'
+    | 'no-edge'
   levels: TradeLevels | null
   protectiveStop: number | null
   rationale: string[]
@@ -97,6 +125,11 @@ export type Signal = {
   plan: TradePlan
   indicators: IndicatorScore[]
   macroTrend?: MacroTrendInfo
+  supportResistance?: SupportResistanceInfo
+  rvol?: number
+  squeeze?: boolean
+  btcRegime?: BtcRegimeInfo
+  category?: string
   reasons: string[]
 }
 
@@ -201,12 +234,17 @@ export type TradingStateResponse = {
     maxNotionalUsd: number
     dailyLossLimitUsd: number
     maxDailyTrades: number
-    stopLossAtrMultiplier: number
-    takeProfitRiskMultiplier: number
+    stopLossAtrMultiplier?: number
+    takeProfitRiskMultiplier?: number
+    tp1RewardMultiple?: number
     useOcoBracket: boolean
     reversalScalpMode?: boolean
-    hasApiKey: boolean
-    hasSecret: boolean
+    hasApiKey?: boolean
+    hasSecret?: boolean
+    apiKeySet?: boolean
+    secretSet?: boolean
+    brokerId?: string
+    exchangeId?: string
   }
   orders: TradeOrder[]
   openPosition: TradeOrder | null
@@ -283,10 +321,14 @@ export type ScannedHotCoin = {
   expectedGainMaxPer1k: number
   riskLevel: 'LOW' | 'MEDIUM' | 'HIGH'
   rank: number
+  rvolEstimate?: number
+  isSqueezeCoil?: boolean
 }
 
 export type ScannerResult = {
   timestamp: number
+  btcMarketBias?: 'bullish' | 'bearish' | 'neutral'
+  btcChange24h?: number
   allCoins: ScannedHotCoin[]
   hotCoins: ScannedHotCoin[]
   topGainers: ScannedHotCoin[]
