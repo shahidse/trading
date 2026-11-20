@@ -9,6 +9,11 @@ import { isBinanceSquareConfigured, publishSignalToSquare } from '@/lib/notify/b
 import { generateSignal } from '@/lib/signal/engine'
 import { shouldAlert, shouldNotify, type NotifyState } from '@/lib/signal/plan'
 import { notifyImportantEvent } from '@/lib/notify/events'
+import { resolveTenantExchangeSettings } from '@/lib/saas/auth'
+import {
+  dispatchCopyTradesForSignal,
+  type CopyTradeDispatchEvaluation,
+} from '@/lib/saas/marketplace'
 import type { NotifyMode, Signal, SignalDirection, TradeAction } from '@/lib/types'
 
 export type AnalysisResult = {
@@ -29,6 +34,8 @@ export type AnalysisResult = {
   squareSent: boolean
   /** Automatic order placement result, or null when trading is not armed. */
   trade: TradeOutcome | null
+  /** Multi-tenant SaaS copy-trade fan-out evaluations triggered by this signal. */
+  copyDispatches?: CopyTradeDispatchEvaluation[]
 }
 
 /**
@@ -48,7 +55,8 @@ const inMemoryLastSignals = new Map<string, Signal>()
 
 export async function runAnalysis(options: SnapshotOptions = {}): Promise<AnalysisResult> {
   const snapshot = await getMarketSnapshot(options)
-  const exchangeSettings = getExchangeSettings()
+  // Resolves tenant settings — automatically picks local default config (.env.local + /settings) by default
+  const exchangeSettings = resolveTenantExchangeSettings()
 
   const signal = generateSignal(snapshot.candles, {
     symbol: snapshot.symbol,
@@ -116,6 +124,16 @@ export async function runAnalysis(options: SnapshotOptions = {}): Promise<Analys
     snapshot.symbol,
   )
 
+  // Multi-Tenant SaaS Copy-Trading Fan-Out Evaluation
+  let copyDispatches: CopyTradeDispatchEvaluation[] = []
+  if (signal.plan.action === 'BUY' && signal.plan.levels) {
+    copyDispatches = dispatchCopyTradesForSignal({
+      symbol: snapshot.symbol,
+      entryPrice: signal.plan.levels.entry,
+      stopLossPrice: signal.plan.levels.stopLoss,
+    })
+  }
+
   let emailSent = false
   if (shouldNotify(settings.email.mode, previousState, nextState) && isEmailConfigured()) {
     try {
@@ -162,5 +180,6 @@ export async function runAnalysis(options: SnapshotOptions = {}): Promise<Analys
     telegramSent,
     squareSent,
     trade,
+    copyDispatches,
   }
 }

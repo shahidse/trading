@@ -23,6 +23,7 @@ import { ConfigReportButton } from '@/components/ConfigReportModal'
 import { ConfigReportPanel } from '@/components/ConfigReportPanel'
 import { FutureGainersPredictor } from '@/components/FutureGainersPredictor'
 import { SettingsButton } from '@/components/SettingsButton'
+import { SaasHubButton } from '@/components/SaasHubModal'
 import { useBinanceWebSocket } from '@/hooks/useBinanceWebSocket'
 import type { AssetBalance, LiveOrder } from '@/lib/exchange/client'
 import type { StoredTradeOrder } from '@/lib/db/schema'
@@ -280,6 +281,7 @@ export default function Page() {
             <NotificationCenter />
             <SettingsButton />
           </div>
+          <SaasHubButton onSelectSymbol={handleSelectSymbol} />
           <ConfigReportButton targetSymbol={selectedSymbol} />
           <TradingControls />
           <WalletConnect />

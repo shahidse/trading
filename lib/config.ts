@@ -282,6 +282,23 @@ export const config = {
   db: {
     url: process.env.DATABASE_URL ?? 'file:./data/signals.db',
   },
+
+  /** Web3 Multi-Tenant SaaS & Local Development Default Fallback */
+  saas: {
+    /** Pick default local config (.env.local + /settings) automatically in development. */
+    localDefaultFallback: bool(process.env.SAAS_LOCAL_DEFAULT_FALLBACK, true),
+    /** 32-byte master secret for AES-256-GCM tenant vault encryption and session signing. */
+    masterKey: cleanKey(
+      process.env.SAAS_MASTER_KEY ??
+      process.env.NEXTAUTH_SECRET ??
+      'eth-signal-local-dev-master-vault-key-2026',
+    ),
+    /** Platform treasury wallet address for receiving USDT/USDC subscription payments. */
+    treasuryWallet: cleanKey(
+      process.env.SAAS_TREASURY_WALLET ??
+      '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
+    ),
+  },
 } as const
 
 export type AppConfig = typeof config

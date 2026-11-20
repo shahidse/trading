@@ -152,6 +152,89 @@ CREATE TABLE IF NOT EXISTS square_posted_predictions (
   met_post_id         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_square_preds_status ON square_posted_predictions (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS saas_users (
+  id              TEXT    PRIMARY KEY,
+  wallet_address  TEXT    NOT NULL UNIQUE,
+  nonce           TEXT    NOT NULL,
+  display_name    TEXT    NOT NULL,
+  role            TEXT    NOT NULL DEFAULT 'user',
+  tier            TEXT    NOT NULL DEFAULT 'FREE',
+  tier_expires_at INTEGER,
+  referral_code   TEXT    NOT NULL,
+  referred_by     TEXT,
+  created_at      INTEGER NOT NULL,
+  last_login_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS crypto_payments (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id        TEXT    NOT NULL,
+  wallet_address TEXT    NOT NULL,
+  chain_id       INTEGER NOT NULL DEFAULT 1,
+  tx_hash        TEXT    NOT NULL UNIQUE,
+  token_symbol   TEXT    NOT NULL DEFAULT 'USDT',
+  amount_usd     REAL    NOT NULL,
+  target_tier    TEXT    NOT NULL,
+  duration_days  INTEGER NOT NULL DEFAULT 30,
+  status         TEXT    NOT NULL DEFAULT 'CONFIRMED',
+  created_at     INTEGER NOT NULL,
+  verified_at    INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS tenant_configs (
+  user_id                TEXT    PRIMARY KEY,
+  use_local_default      INTEGER NOT NULL DEFAULT 1,
+  exchange_id            TEXT    NOT NULL DEFAULT 'binance',
+  encrypted_api_key      TEXT    NOT NULL DEFAULT '',
+  encrypted_secret       TEXT    NOT NULL DEFAULT '',
+  encrypted_password     TEXT    NOT NULL DEFAULT '',
+  enabled                INTEGER NOT NULL DEFAULT 0,
+  kill_switch            INTEGER NOT NULL DEFAULT 0,
+  dry_run                INTEGER NOT NULL DEFAULT 1,
+  testnet                INTEGER NOT NULL DEFAULT 1,
+  notional_usd           REAL    NOT NULL DEFAULT 100,
+  max_notional_usd       REAL    NOT NULL DEFAULT 100,
+  daily_loss_limit_usd   REAL    NOT NULL DEFAULT 50,
+  max_daily_trades       INTEGER NOT NULL DEFAULT 5,
+  use_oco_bracket        INTEGER NOT NULL DEFAULT 1,
+  reversal_scalp_mode    INTEGER NOT NULL DEFAULT 0,
+  telegram_bot_token_enc TEXT    NOT NULL DEFAULT '',
+  telegram_chat_id       TEXT    NOT NULL DEFAULT '',
+  alert_email            TEXT    NOT NULL DEFAULT '',
+  updated_at             INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS marketplace_strategies (
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  creator_user_id       TEXT    NOT NULL,
+  creator_name          TEXT    NOT NULL,
+  name                  TEXT    NOT NULL,
+  description           TEXT    NOT NULL,
+  archetype             TEXT    NOT NULL,
+  target_symbols        TEXT    NOT NULL,
+  timeframe             TEXT    NOT NULL DEFAULT '15m',
+  monthly_fee_usdt      REAL    NOT NULL DEFAULT 0,
+  win_rate_pct          REAL    NOT NULL DEFAULT 68.5,
+  total_return_pct      REAL    NOT NULL DEFAULT 42.0,
+  max_drawdown_pct      REAL    NOT NULL DEFAULT 6.4,
+  sharpe_ratio          REAL    NOT NULL DEFAULT 2.1,
+  subscribers_count     INTEGER NOT NULL DEFAULT 1,
+  verified_trades_count INTEGER NOT NULL DEFAULT 24,
+  is_public             INTEGER NOT NULL DEFAULT 1,
+  created_at            INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS copy_subscriptions (
+  id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+  follower_user_id        TEXT    NOT NULL,
+  strategy_id             INTEGER NOT NULL,
+  status                  TEXT    NOT NULL DEFAULT 'ACTIVE',
+  allocation_usd          REAL    NOT NULL DEFAULT 100,
+  max_risk_per_trade_pct  REAL    NOT NULL DEFAULT 1.5,
+  auto_execute            INTEGER NOT NULL DEFAULT 0,
+  created_at              INTEGER NOT NULL
+);
 `
 
 /**
