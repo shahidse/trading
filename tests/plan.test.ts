@@ -515,5 +515,44 @@ describe('shouldAlert', () => {
 
     expect(plan.rationale.join(' ')).toContain('Volatility Squeeze active')
   })
+
+  it('allows high-RVOL / squeeze breakout entry at RSI 70 without false overextended-chasing block', () => {
+    const breakoutPlan = buildTradePlan({
+      direction: 'LONG',
+      price: 2500,
+      score: 55,
+      symbol: 'CYBER/USDT',
+      category: 'Layer 2',
+      rsiValue: 71,
+      bollingerPercentB: 0.96,
+      bollingerSqueeze: true,
+      rvol: 2.4,
+      regime: bullishRegime,
+      confluence,
+      trend: { verdict: 'up', evidence: ['EMAs stacked bullish'] },
+    })
+
+    expect(breakoutPlan.action).toBe('BUY')
+    expect(breakoutPlan.gate).toBe('open')
+
+    // Still blocks genuinely exhausted impulse tops (RSI > 76 without volume breakout)
+    const exhaustedPlan = buildTradePlan({
+      direction: 'LONG',
+      price: 2500,
+      score: 55,
+      symbol: 'CYBER/USDT',
+      category: 'Layer 2',
+      rsiValue: 79,
+      bollingerPercentB: 0.98,
+      bollingerSqueeze: false,
+      rvol: 1.1,
+      regime: bullishRegime,
+      confluence,
+      trend: { verdict: 'up', evidence: ['EMAs stacked bullish'] },
+    })
+
+    expect(exhaustedPlan.action).toBe('STAY_OUT')
+    expect(exhaustedPlan.gate).toBe('overextended-chasing')
+  })
 })
 

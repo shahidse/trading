@@ -1,5 +1,5 @@
-import { TOP_COINS, type CoinInfo } from '@/lib/constants/coins'
-import { fetchMultipleTickers } from './binance'
+import { TOP_COINS, buildCoinUniverse, type CoinInfo } from '@/lib/constants/coins'
+import { fetchAllSpotUsdtTickers } from './binance'
 import { round } from '@/lib/utils'
 import { getPriceDecimals } from '@/lib/format'
 
@@ -88,12 +88,13 @@ export async function getFutureCoinPredictions(): Promise<PredictionsPayload> {
     return cachedPredictions.payload
   }
 
-  const symbols = TOP_COINS.map((c) => c.symbol)
-  const tickers = await fetchMultipleTickers(symbols)
+  const seedSymbols = TOP_COINS.map((c) => c.symbol)
+  const tickers = await fetchAllSpotUsdtTickers(seedSymbols)
+  const coinUniverse = buildCoinUniverse(Object.keys(tickers))
 
   const rawPredictions: FutureCoinPrediction[] = []
 
-  for (const coin of TOP_COINS) {
+  for (const coin of coinUniverse) {
     const t = tickers[coin.symbol]
     if (!t || !t.price || t.price <= 0) continue
 
@@ -102,10 +103,13 @@ export async function getFutureCoinPredictions(): Promise<PredictionsPayload> {
     const quoteVolume = t.quoteVolume ?? 0
     const high = t.high && t.high > 0 ? t.high : price * 1.02
     const low = t.low && t.low > 0 ? t.low : price * 0.98
+    const vwap = t.vwap && t.vwap > 0 ? t.vwap : (high + low + price) / 3
+    const tradeCount = t.tradeCount ?? 0
 
     const range = high - low
     const rangePositionPct = range > 0 ? ((price - low) / range) * 100 : 50
     const volatilityPct = low > 0 ? ((high - low) / low) * 100 : 2
+    const vwapDiffPct = vwap > 0 ? round(((price - vwap) / vwap) * 100, 2) : 0
 
     // 1. Identify Primary Catalyst & Market Setup
     let catalyst: PredictionCatalyst = 'MOMENTUM_EXPANSION'
@@ -114,25 +118,25 @@ export async function getFutureCoinPredictions(): Promise<PredictionsPayload> {
     let horizon: FutureGainHorizon = '3_DAYS'
     let horizonLabel = '3-5 Days Swing'
 
-    if (quoteVolume > 40_000_000 && rangePositionPct <= 48 && change24h >= -4 && change24h <= 6) {
-      catalyst = 'WHALE_ACCUMULATION'
-      catalystTitle = 'Whale & Smart Money Inflow'
-      thesis = `Heavy spot liquidity absorption ($${Math.round(quoteVolume / 1_000_000)}M volume) accumulating tightly near support without causing price spikes yet.`
-      horizon = '3_DAYS'
-      horizonLabel = '3-5 Days Swing'
-    } else if (volatilityPct < 4.5 && rangePositionPct >= 65 && change24h >= 1) {
+    if (volatilityPct < 5.0 && rangePositionPct >= 62 && change24h >= 0.5 && change24h <= 6.5 && vwapDiffPct >= -0.3) {
       catalyst = 'VOLATILITY_SQUEEZE'
       catalystTitle = 'Range Compression Squeeze'
-      thesis = 'Extremely narrow volatility band coiling right under resistance. A multi-day breakout expansion typically follows this compression.'
+      thesis = `Extremely narrow volatility band (${round(volatilityPct, 1)}% range) coiling above 24h VWAP right under resistance. Breakout expansion typically follows.`
       horizon = '24H'
       horizonLabel = 'Next 24H'
-    } else if (change24h >= 6 && rangePositionPct >= 80) {
+    } else if (change24h >= 2.5 && change24h <= 18 && rangePositionPct >= 76 && vwapDiffPct >= 0.2) {
       catalyst = 'MOMENTUM_EXPANSION'
-      catalystTitle = 'Breakout Wave In Flight'
-      thesis = 'Strong buying momentum surging through 24h highs with expanding volume participation across spot order books.'
+      catalystTitle = 'Early Breakout Wave In Flight'
+      thesis = `Strong buying momentum (+${round(change24h, 1)}%) pressing 24h highs while trading +${vwapDiffPct}% above 24h VWAP with active spot order flow.`
       horizon = '24H'
       horizonLabel = 'Next 24H'
-    } else if (change24h <= -5 && rangePositionPct <= 25) {
+    } else if (quoteVolume >= 3_500_000 && rangePositionPct >= 40 && rangePositionPct <= 75 && change24h >= -3 && change24h <= 5.5 && vwapDiffPct >= -0.4) {
+      catalyst = 'WHALE_ACCUMULATION'
+      catalystTitle = 'Whale & Smart Money Inflow'
+      thesis = `Sustained spot liquidity absorption ($${Math.max(1, Math.round(quoteVolume / 1_000_000))}M volume) accumulating tightly near VWAP support before markup phase.`
+      horizon = '3_DAYS'
+      horizonLabel = '3-5 Days Swing'
+    } else if (change24h <= -5 && rangePositionPct <= 28) {
       catalyst = 'OVERSOLD_REVERSAL'
       catalystTitle = 'Deep Oversold Spring Reversal'
       thesis = 'Significant multi-day pullback testing heavy institutional demand zone. High probability of mean-reversion snap-back.'
@@ -147,28 +151,48 @@ export async function getFutureCoinPredictions(): Promise<PredictionsPayload> {
     }
 
     // 2. Multi-factor Confidence Scoring (0 - 100)
+    // Calibrated so high-velocity mid-cap Binance altcoins ($2.5M-$80M volume) aren't buried behind slow mega-caps
     let score = 55
 
-    // Volume liquidity points
-    if (quoteVolume > 150_000_000) score += 20
-    else if (quoteVolume > 50_000_000) score += 15
-    else if (quoteVolume > 15_000_000) score += 10
-    else score += 4
+    const highTradeActivity = tradeCount >= 20_000 || (quoteVolume >= 3_000_000 && rangePositionPct >= 78)
+    if (quoteVolume >= 10_000_000 && quoteVolume <= 120_000_000) {
+      score += 18 // Prime gainer liquidity sweet spot
+    } else if (quoteVolume > 120_000_000) {
+      score += coin.category === 'Major' && volatilityPct < 3.0 ? 12 : 17
+    } else if (quoteVolume >= 2_500_000) {
+      score += highTradeActivity ? 16 : 13
+    } else {
+      score += 7
+    }
 
-    // Momentum sweet spot
-    if (change24h >= 3 && change24h <= 16) score += 18
-    else if (change24h > 16 && change24h <= 30) score += 10
-    else if (change24h >= 0 && change24h < 3) score += 14
-    else if (change24h < -6) score += 8 // reversal upside
+    // Momentum & Early Breakout sweet spot (+2.5% to +14% before exhaustion)
+    if (change24h >= 2.5 && change24h <= 14) score += 18
+    else if (change24h > 14 && change24h <= 25) score += 11
+    else if (change24h > 25) score += 3 // Exhaustion caution
+    else if (change24h >= 0 && change24h < 2.5) score += 14
+    else if (change24h < -6 && rangePositionPct <= 25) score += 9 // reversal upside
 
-    // Technical position
-    if (rangePositionPct >= 75) score += 12
-    else if (rangePositionPct <= 35 && quoteVolume > 20_000_000) score += 10
+    // Technical range position & VWAP confirmation
+    if (rangePositionPct >= 82) score += 13
+    else if (rangePositionPct >= 72) score += 9
+    else if (rangePositionPct <= 35 && quoteVolume > 10_000_000) score += 8
 
-    // Sector bias
+    if (vwapDiffPct >= 0.4 && vwapDiffPct <= 7.0 && rangePositionPct >= 70) {
+      score += 7 // Trading cleanly above 24h VWAP
+    } else if (vwapDiffPct < -0.6 && change24h > 3) {
+      score -= 12 // Post-pump fade below VWAP
+    }
+
+    // Upper-wick rejection penalty (spiked and dumped)
+    if (volatilityPct >= 6 && rangePositionPct < 55 && change24h > 2) {
+      score -= 9
+    }
+
+    // Sector beta
     if (coin.category === 'AI / Data' || coin.category === 'Meme') score += 4
+    else if (coin.category === 'Layer 1' || coin.category === 'Layer 2' || coin.category === 'DeFi') score += 3
 
-    const confidenceScore = Math.min(Math.max(Math.round(score), 62), 94)
+    const confidenceScore = Math.min(Math.max(Math.round(score), 62), 95)
 
     // 3. Predicted Gain Targets (Horizon & Volatility Adapted)
     let baseGainMin = 6.5

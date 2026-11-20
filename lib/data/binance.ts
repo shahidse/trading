@@ -223,18 +223,195 @@ export type MiniTicker = {
   quoteVolume?: number
   high?: number
   low?: number
+  vwap?: number
+  open?: number
+  bid?: number
+  ask?: number
+  tradeCount?: number
+}
+
+const EXCLUDED_SPOT_BASES = new Set([
+  'USDC',
+  'FDUSD',
+  'TUSD',
+  'USDP',
+  'DAI',
+  'BUSD',
+  'USDE',
+  'USD1',
+  'USDT',
+  'EUR',
+  'EURI',
+  'AEUR',
+  'GBP',
+  'AUD',
+  'BRL',
+  'TRY',
+  'ZAR',
+  'PAXG',
+  'WBTC',
+  'WBETH',
+  'BETH',
+  'UST',
+  'USTC',
+])
+
+export function isEligibleDynamicUsdtPair(symbol: string): boolean {
+  if (!symbol.endsWith('/USDT')) return false
+  const [base, quote] = symbol.split('/')
+  if (!base || quote !== 'USDT') return false
+  if (EXCLUDED_SPOT_BASES.has(base)) return false
+  if (
+    base.endsWith('UP') ||
+    base.endsWith('DOWN') ||
+    base.endsWith('BULL') ||
+    base.endsWith('BEAR')
+  ) {
+    return false
+  }
+  return true
+}
+
+function toMiniTicker(t: any): MiniTicker {
+  const vwapRaw = Number(t.vwap ?? t.info?.weightedAvgPrice ?? 0)
+  const openRaw = Number(t.open ?? t.info?.openPrice ?? 0)
+  const bidRaw = Number(t.bid ?? t.info?.bidPrice ?? 0)
+  const askRaw = Number(t.ask ?? t.info?.askPrice ?? 0)
+  const countRaw = Number(t.info?.count ?? 0)
+  return {
+    price: Number(t.last ?? t.close ?? 0),
+    change24h: Number(t.percentage ?? 0),
+    quoteVolume: Number(t.quoteVolume ?? 0),
+    high: Number(t.high ?? 0),
+    low: Number(t.low ?? 0),
+    vwap: vwapRaw > 0 ? vwapRaw : undefined,
+    open: openRaw > 0 ? openRaw : undefined,
+    bid: bidRaw > 0 ? bidRaw : undefined,
+    ask: askRaw > 0 ? askRaw : undefined,
+    tradeCount: countRaw > 0 ? countRaw : undefined,
+  }
+}
+
+let cachedSpotUsdtTickers: { data: Record<string, MiniTicker>; expiresAt: number } | null = null
+const TICKER_CACHE_TTL_MS = 15_000
+
+/**
+ * Fast direct fetch of all Binance 24hr spot tickers without CCXT's heavy `exchangeInfo`
+ * round-trip. Cached in-memory for 15s so scanner, predictor, and /api/coins share it.
+ */
+async function fetchBinance24hrTickersFast(): Promise<Record<string, MiniTicker> | null> {
+  const now = Date.now()
+  if (cachedSpotUsdtTickers && now < cachedSpotUsdtTickers.expiresAt) {
+    return cachedSpotUsdtTickers.data
+  }
+
+  const endpoints = [
+    'https://data-api.binance.vision/api/v3/ticker/24hr',
+    'https://api.binance.com/api/v3/ticker/24hr',
+  ]
+
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(7_000),
+        headers: { Accept: 'application/json' },
+      })
+      if (!res.ok) continue
+      const rows = (await res.json()) as Array<Record<string, any>>
+      if (!Array.isArray(rows) || rows.length === 0) continue
+
+      const map: Record<string, MiniTicker> = {}
+      for (const row of rows) {
+        const rawSym = String(row.symbol ?? '')
+        if (!rawSym.endsWith('USDT') || rawSym.length <= 4) continue
+        const base = rawSym.slice(0, -4)
+        const sym = `${base}/USDT`
+        const price = Number(row.lastPrice ?? 0)
+        if (!Number.isFinite(price) || price <= 0) continue
+
+        const vwapRaw = Number(row.weightedAvgPrice ?? 0)
+        const openRaw = Number(row.openPrice ?? 0)
+        const bidRaw = Number(row.bidPrice ?? 0)
+        const askRaw = Number(row.askPrice ?? 0)
+        const countRaw = Number(row.count ?? 0)
+
+        map[sym] = {
+          price,
+          change24h: Number(row.priceChangePercent ?? 0),
+          quoteVolume: Number(row.quoteVolume ?? 0),
+          high: Number(row.highPrice ?? 0),
+          low: Number(row.lowPrice ?? 0),
+          vwap: vwapRaw > 0 ? vwapRaw : undefined,
+          open: openRaw > 0 ? openRaw : undefined,
+          bid: bidRaw > 0 ? bidRaw : undefined,
+          ask: askRaw > 0 ? askRaw : undefined,
+          tradeCount: countRaw > 0 ? countRaw : undefined,
+        }
+      }
+
+      if (Object.keys(map).length > 0) {
+        cachedSpotUsdtTickers = { data: map, expiresAt: Date.now() + TICKER_CACHE_TTL_MS }
+        return map
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+
+  return null
+}
+
+/**
+ * Fetch all active Binance Spot USDT tickers (seed symbols + dynamically discovered
+ * high-volume or top-gainer Binance USDT markets).
+ */
+export async function fetchAllSpotUsdtTickers(
+  seedSymbols: string[] = [],
+): Promise<Record<string, MiniTicker>> {
+  const seedSet = new Set(seedSymbols.map((s) => normalizeSymbol(s)))
+
+  const fastMap = await fetchBinance24hrTickersFast()
+  if (fastMap) {
+    const result: Record<string, MiniTicker> = {}
+    for (const [sym, mini] of Object.entries(fastMap)) {
+      const isSeed = seedSet.has(sym)
+      if (!isSeed && !isEligibleDynamicUsdtPair(sym)) continue
+      if (
+        isSeed ||
+        (mini.quoteVolume ?? 0) >= 1_200_000 ||
+        mini.change24h >= 3.0
+      ) {
+        result[sym] = mini
+      }
+    }
+    if (Object.keys(result).length > 0) return result
+  }
+
+  return fetchMultipleTickers(seedSymbols)
 }
 
 /** Fetch multiple coin tickers in batch. */
 export async function fetchMultipleTickers(symbols: string[]): Promise<Record<string, MiniTicker>> {
-  const exchange = getClient()
   const normalizedSymbols = symbols.map((s) => normalizeSymbol(s))
+  const wanted = new Set(normalizedSymbols)
+
+  const fastMap = await fetchBinance24hrTickersFast()
+  if (fastMap) {
+    const result: Record<string, MiniTicker> = {}
+    for (const [sym, mini] of Object.entries(fastMap)) {
+      if (wanted.size === 0 || wanted.has(sym)) {
+        result[sym] = mini
+      }
+    }
+    if (Object.keys(result).length > 0) return result
+  }
+
+  const exchange = getClient()
   try {
     let raw: Record<string, any>
     try {
       raw = await exchange.fetchTickers(normalizedSymbols)
     } catch {
-      // If a BadSymbol error happened or markets weren't loaded, load markets and filter
       try {
         await exchange.loadMarkets()
         const markets = exchange.markets ?? {}
@@ -247,14 +424,8 @@ export async function fetchMultipleTickers(symbols: string[]): Promise<Record<st
 
     const result: Record<string, MiniTicker> = {}
     for (const [sym, t] of Object.entries(raw)) {
-      if (t) {
-        result[sym] = {
-          price: Number(t.last ?? t.close ?? 0),
-          change24h: Number(t.percentage ?? 0),
-          quoteVolume: Number(t.quoteVolume ?? 0),
-          high: Number(t.high ?? 0),
-          low: Number(t.low ?? 0),
-        }
+      if (t && (wanted.size === 0 || wanted.has(sym))) {
+        result[sym] = toMiniTicker(t)
       }
     }
     return result
@@ -269,13 +440,7 @@ export async function fetchMultipleTickers(symbols: string[]): Promise<Record<st
         const result: Record<string, MiniTicker> = {}
         for (const [sym, t] of Object.entries(raw)) {
           if (t) {
-            result[sym] = {
-              price: Number(t.last ?? t.close ?? 0),
-              change24h: Number(t.percentage ?? 0),
-              quoteVolume: Number(t.quoteVolume ?? 0),
-              high: Number(t.high ?? 0),
-              low: Number(t.low ?? 0),
-            }
+            result[sym] = toMiniTicker(t)
           }
         }
         return result

@@ -1,5 +1,5 @@
-import { TOP_COINS, type CoinInfo } from '@/lib/constants/coins'
-import { fetchMultipleTickers } from './binance'
+import { TOP_COINS, buildCoinUniverse, type CoinInfo } from '@/lib/constants/coins'
+import { fetchAllSpotUsdtTickers } from './binance'
 import { round } from '@/lib/utils'
 
 export type ScannedHotCoin = {
@@ -59,8 +59,9 @@ export type ScannerResult = {
  * 3. Relative momentum outperforming BTC/ETH
  */
 export async function scanHotCoins(): Promise<ScannerResult> {
-  const symbols = TOP_COINS.map((c) => c.symbol)
-  const tickers = await fetchMultipleTickers(symbols)
+  const seedSymbols = TOP_COINS.map((c) => c.symbol)
+  const tickers = await fetchAllSpotUsdtTickers(seedSymbols)
+  const coinUniverse = buildCoinUniverse(Object.keys(tickers))
 
   const btcTicker = tickers['BTC/USDT']
   const btcChange24h = btcTicker?.change24h ?? 0
@@ -69,7 +70,7 @@ export async function scanHotCoins(): Promise<ScannerResult> {
 
   const scanned: ScannedHotCoin[] = []
 
-  for (const coin of TOP_COINS) {
+  for (const coin of coinUniverse) {
     const t = tickers[coin.symbol]
     if (!t || !t.price || t.price <= 0) continue
 
@@ -78,47 +79,84 @@ export async function scanHotCoins(): Promise<ScannerResult> {
     const quoteVolume = t.quoteVolume ?? 0
     const high = t.high && t.high > 0 ? t.high : price * 1.02
     const low = t.low && t.low > 0 ? t.low : price * 0.98
+    const vwap = t.vwap && t.vwap > 0 ? t.vwap : (high + low + price) / 3
+    const tradeCount = t.tradeCount ?? 0
 
     const range = high - low
     const rangePositionPct = range > 0 ? round(((price - low) / range) * 100, 1) : 50
     const volatilityPct = low > 0 ? round(((high - low) / low) * 100, 2) : 0
+    const vwapDiffPct = vwap > 0 ? round(((price - vwap) / vwap) * 100, 2) : 0
+    const rvolEstimate =
+      quoteVolume > 0 && volatilityPct > 0
+        ? round(Math.min(Math.max((quoteVolume / 10_000_000) * (1 + Math.max(vwapDiffPct, 0) * 0.25), 0.6), 4.5), 2)
+        : 1.0
 
-    // Volatility Squeeze / Range Compression detection:
-    const isSqueezeCoil = volatilityPct <= 4.0 && quoteVolume >= 8_000_000 && Math.abs(change24h) <= 3.5
+    // Volatility Squeeze / Range Compression detection (expanded to catch mid-cap $2.5M+ coils):
+    const isSqueezeCoil =
+      volatilityPct <= 4.8 &&
+      quoteVolume >= 2_500_000 &&
+      Math.abs(change24h) <= 4.0 &&
+      rangePositionPct >= 55 &&
+      vwapDiffPct >= -0.3
 
     // Heat & Breakout Probability Algorithm:
-    // 1. Proximity to 24h High (0 - 35 pts) - pressing resistance
+    // 1. Proximity to 24h High & Closing Strength (0 - 35 pts) - pressing resistance without upper-wick rejection
     let rangeScore = 0
     if (rangePositionPct >= 90) rangeScore = 35
-    else if (rangePositionPct >= 80) rangeScore = 28
-    else if (rangePositionPct >= 70) rangeScore = 20
+    else if (rangePositionPct >= 82) rangeScore = 30
+    else if (rangePositionPct >= 72) rangeScore = 22
+    else if (rangePositionPct >= 60) rangeScore = 14
     else if (rangePositionPct <= 30 && change24h > -5) rangeScore = 15 // Squeeze at support
 
-    if (isSqueezeCoil) rangeScore += 8
+    if (isSqueezeCoil) rangeScore += 10
 
-    // 2. Momentum & Velocity (0 - 35 pts) - sweet spot is +3% to +20%
+    // 2. Momentum, Early Breakout Ignition & VWAP Pressure (0 - 38 pts)
+    // Early breakout ignition (+2.5% to +15% with price above 24h VWAP) scores highest
     let momentumScore = 0
-    if (change24h >= 4 && change24h <= 18) {
-      momentumScore = 35 // Sweet breakout spot
-    } else if (change24h > 18 && change24h <= 35) {
-      momentumScore = 25 // Ongoing strong pump, cautious on chase
-    } else if (change24h > 35) {
-      momentumScore = 15 // Overextended exhaustion risk
-    } else if (change24h >= 0 && change24h < 4) {
-      momentumScore = 20 // Early coil
-    } else if (change24h < -10) {
-      momentumScore = 12 // Oversold potential bounce
+    if (change24h >= 2.5 && change24h <= 15) {
+      momentumScore = 35 // Early-to-mid breakout sweet spot (before exhaustion)
+    } else if (change24h > 15 && change24h <= 28) {
+      momentumScore = 27 // Active gainer in flight
+    } else if (change24h > 28) {
+      momentumScore = 14 // Overextended exhaustion risk
+    } else if (change24h >= 0 && change24h < 2.5) {
+      momentumScore = 22 // Pre-breakout coil
+    } else if (change24h < -8 && rangePositionPct <= 25) {
+      momentumScore = 14 // Oversold potential bounce
     }
 
-    // 3. Liquidity & Volume Impact (0 - 30 pts)
-    let volumeScore = 10
-    if (quoteVolume > 150_000_000) volumeScore = 30
-    else if (quoteVolume > 50_000_000) volumeScore = 24
-    else if (quoteVolume > 15_000_000) volumeScore = 18
+    // VWAP Accumulation vs Post-Pump Distribution Filter:
+    let vwapScore = 0
+    if (vwapDiffPct >= 0.5 && vwapDiffPct <= 7.5 && rangePositionPct >= 70) {
+      // Price trading above 24h volume-weighted average price = active net buying right now
+      vwapScore = 10
+    } else if (vwapDiffPct < -0.6 && change24h > 3) {
+      // Price dumped below 24h VWAP despite positive 24h change = old pump fading (bull trap!)
+      vwapScore = -14
+    }
 
-    // Category bonus: Memecoins and AI sectors have higher explosive beta
+    // Upper-Wick Rejection Penalty: coin spiked earlier and lost >45% of its 24h range
+    const upperWickPenalty =
+      volatilityPct >= 6 && rangePositionPct < 55 && change24h > 2 ? 10 : 0
+
+    // 3. Calibrated Liquidity & Order-Flow Intensity (0 - 25 pts)
+    // Removes mega-cap ($150M) bias so $2.5M-$60M high-velocity altcoins can rank #1 when breaking out
+    let volumeScore = 8
+    const highTradeIntensity = tradeCount >= 25_000 || (quoteVolume >= 3_000_000 && rangePositionPct >= 80)
+    if (quoteVolume >= 12_000_000 && quoteVolume <= 120_000_000) {
+      volumeScore = 24 // Prime mid-cap gainer liquidity zone
+    } else if (quoteVolume > 120_000_000) {
+      volumeScore = coin.category === 'Major' && volatilityPct < 3.0 ? 17 : 23
+    } else if (quoteVolume >= 3_000_000) {
+      volumeScore = highTradeIntensity ? 22 : 19
+    } else if (quoteVolume >= 1_200_000) {
+      volumeScore = highTradeIntensity ? 17 : 13
+    }
+
+    // Category bonus: High-beta altcoins, AI, Layer 1/2, DeFi, and Memes move fastest on Binance Gainers
     let categoryBonus = 0
     if (coin.category === 'Meme' || coin.category === 'AI / Data') categoryBonus = 5
+    else if (coin.category === 'Layer 1' || coin.category === 'Layer 2' || coin.category === 'DeFi') categoryBonus = 3
 
     // BTC Dump Penalty for Altcoins:
     let btcPenalty = 0
@@ -126,25 +164,32 @@ export async function scanHotCoins(): Promise<ScannerResult> {
       btcPenalty = 12 // Suppress high-range breakout chasing during BTC dump
     }
 
-    const rawHeat = rangeScore + momentumScore + volumeScore + categoryBonus - btcPenalty
+    const rawHeat =
+      rangeScore +
+      momentumScore +
+      vwapScore +
+      volumeScore +
+      categoryBonus -
+      upperWickPenalty -
+      btcPenalty
     const heatScore = Math.min(Math.max(rawHeat, 10), 99)
 
     // Determine Signal Archetype
     let signalType: ScannedHotCoin['signalType'] = 'NEUTRAL'
     let signalHeadline = 'Consolidating in range'
 
-    if (rangePositionPct >= 75 && change24h >= 2 && heatScore >= 68) {
+    if (rangePositionPct >= 76 && change24h >= 1.8 && vwapDiffPct >= 0 && heatScore >= 68) {
       signalType = 'BREAKOUT_IMMINENT'
-      signalHeadline = `Testing 24h High ($${high}) with heavy volume`
-    } else if (change24h >= 5 && heatScore >= 65) {
+      signalHeadline = `Pressing 24h High ($${high}) · +${vwapDiffPct}% above 24h VWAP`
+    } else if (change24h >= 4.5 && vwapDiffPct >= -0.2 && heatScore >= 65) {
       signalType = 'MOMENTUM_SURGE'
-      signalHeadline = `Strong trend momentum (+${round(change24h, 1)}% 24h)`
+      signalHeadline = `Strong gainer momentum (+${round(change24h, 1)}% 24h, holding above VWAP)`
     } else if (isSqueezeCoil && heatScore >= 55) {
       signalType = 'PRE_PUMP_ACCUMULATION'
-      signalHeadline = '🌀 Volatility Squeeze Coil: Range compressed with volume backing'
-    } else if (quoteVolume >= 5_000_000 && rangePositionPct <= 45 && change24h >= -4 && change24h <= 4) {
+      signalHeadline = '🌀 Volatility Squeeze Coil: Tight range pressing resistance before expansion'
+    } else if (quoteVolume >= 2_500_000 && rangePositionPct >= 45 && rangePositionPct <= 78 && change24h >= -2.5 && change24h <= 4.5 && vwapDiffPct >= -0.4) {
       signalType = 'PRE_PUMP_ACCUMULATION'
-      signalHeadline = 'Quiet volume accumulation near support'
+      signalHeadline = 'Quiet smart-money accumulation holding above 24h VWAP'
     } else if (change24h <= -3.5 && rangePositionPct <= 25) {
       signalType = 'PULLBACK_BOUNCE'
       signalHeadline = 'Deep oversold dip test'
@@ -269,6 +314,7 @@ export async function scanHotCoins(): Promise<ScannerResult> {
       expectedGainMaxPer1k,
       riskLevel,
       rank: 0,
+      rvolEstimate,
       isSqueezeCoil,
     })
   }

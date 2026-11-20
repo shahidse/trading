@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SYMBOL,
   TOP_COINS,
+  buildCoinUniverse,
   getCoinBySymbol,
   isValidSymbol,
   normalizeSymbol,
 } from '@/lib/constants/coins'
+import { isEligibleDynamicUsdtPair } from '@/lib/data/binance'
 
 describe('coins constants and symbol resolution', () => {
   it('preserves default symbol as ETH/USDT', () => {
@@ -48,9 +50,11 @@ describe('coins constants and symbol resolution', () => {
     { input: 'ace', expectedSymbol: 'ACE/USDT', base: 'ACE', category: 'Layer 1' },
     { input: 'nxpc', expectedSymbol: 'NXPC/USDT', base: 'NXPC', category: 'Infrastructure' },
     { input: 'sign', expectedSymbol: 'SIGN/USDT', base: 'SIGN', category: 'Infrastructure' },
+    { input: 'cyber', expectedSymbol: 'CYBER/USDT', base: 'CYBER', category: 'Layer 2' },
+    { input: 'one', expectedSymbol: 'ONE/USDT', base: 'ONE', category: 'Layer 1' },
   ]
 
-  it('recognizes all 31 requested coins through isValidSymbol and getCoinBySymbol', () => {
+  it('recognizes all 33 requested coins through isValidSymbol and getCoinBySymbol', () => {
     for (const coin of requestedCoins) {
       expect(isValidSymbol(coin.input)).toBe(true)
       expect(isValidSymbol(coin.expectedSymbol)).toBe(true)
@@ -100,5 +104,21 @@ describe('coins constants and symbol resolution', () => {
     expect(symbols).toContain('SHAZB/USDT')
     expect(symbols).toContain('STXB/USDT')
     expect(symbols).toContain('MUUB/USDT')
+  })
+
+  it('dynamically discovers new Binance USDT gainer pairs via buildCoinUniverse and filters stablecoins', () => {
+    expect(isEligibleDynamicUsdtPair('CYBER/USDT')).toBe(true)
+    expect(isEligibleDynamicUsdtPair('ONE/USDT')).toBe(true)
+    expect(isEligibleDynamicUsdtPair('NEWGAINER/USDT')).toBe(true)
+    expect(isEligibleDynamicUsdtPair('USDC/USDT')).toBe(false)
+    expect(isEligibleDynamicUsdtPair('FDUSD/USDT')).toBe(false)
+    expect(isEligibleDynamicUsdtPair('BTCUP/USDT')).toBe(false)
+
+    const universe = buildCoinUniverse(['NEWGAINER/USDT', 'ETH/USDT'])
+    expect(universe.length).toBe(TOP_COINS.length + 1)
+    const discovered = universe.find((c) => c.symbol === 'NEWGAINER/USDT')
+    expect(discovered).toBeDefined()
+    expect(discovered?.base).toBe('NEWGAINER')
+    expect(discovered?.quote).toBe('USDT')
   })
 })

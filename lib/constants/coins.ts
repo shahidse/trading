@@ -46,6 +46,7 @@ export const TOP_COINS: CoinInfo[] = [
   { symbol: 'ARK/USDT', base: 'ARK', quote: 'USDT', name: 'Ark', category: 'Layer 1' },
   { symbol: 'PARTI/USDT', base: 'PARTI', quote: 'USDT', name: 'Particle Network', category: 'Layer 1' },
   { symbol: 'ACE/USDT', base: 'ACE', quote: 'USDT', name: 'Fusionist', category: 'Layer 1' },
+  { symbol: 'ONE/USDT', base: 'ONE', quote: 'USDT', name: 'Harmony', category: 'Layer 1' },
 
   // --- Hot Memecoins & Breakout Cults ---
   { symbol: 'PENGU/USDT', base: 'PENGU', quote: 'USDT', name: 'Pudgy Penguins', category: 'Meme' },
@@ -106,6 +107,7 @@ export const TOP_COINS: CoinInfo[] = [
   { symbol: 'BLUR/USDT', base: 'BLUR', quote: 'USDT', name: 'Blur', category: 'Layer 2' },
   { symbol: 'MEGA/USDT', base: 'MEGA', quote: 'USDT', name: 'MegaETH', category: 'Layer 2' },
   { symbol: 'PLUME/USDT', base: 'PLUME', quote: 'USDT', name: 'Plume Network', category: 'Layer 2' },
+  { symbol: 'CYBER/USDT', base: 'CYBER', quote: 'USDT', name: 'Cyber', category: 'Layer 2' },
 
   // --- High-Beta DeFi & DEX ---
   { symbol: 'THE/USDT', base: 'THE', quote: 'USDT', name: 'THENA', category: 'DeFi' },
@@ -223,6 +225,8 @@ export const SYMBOL_ALIASES: Record<string, string> = {
   'CHAINGPT/USDT': 'CGPT/USDT',
   'PARTICLE/USDT': 'PARTI/USDT',
   'MEGAETH/USDT': 'MEGA/USDT',
+  'CYBERCONNECT/USDT': 'CYBER/USDT',
+  'HARMONY/USDT': 'ONE/USDT',
 }
 
 export function normalizeSymbol(symbol: string): string {
@@ -249,5 +253,46 @@ export function isValidSymbol(symbol: string): boolean {
 
 export function getCoinCategory(symbol: string): CoinInfo['category'] {
   const coin = getCoinBySymbol(symbol)
-  return coin?.category ?? 'Major'
+  if (coin) return coin.category
+  const norm = normalizeSymbol(symbol)
+  if (norm === 'ETH/USDT' || norm === 'BTC/USDT') return 'Major'
+  return 'Layer 1'
+}
+
+export function resolveCoinInfo(symbol: string): CoinInfo {
+  const existing = getCoinBySymbol(symbol)
+  if (existing) return existing
+  const norm = normalizeSymbol(symbol)
+  const [base = norm, quote = 'USDT'] = norm.split('/')
+  return {
+    symbol: norm,
+    base,
+    quote,
+    name: `${base}`,
+    category: 'Layer 1',
+  }
+}
+
+/**
+ * Merges static TOP_COINS with dynamically discovered Binance USDT pairs so no
+ * live Binance gainer or breakout coin is ever missed.
+ */
+export function buildCoinUniverse(dynamicSymbols: string[] = []): CoinInfo[] {
+  const seen = new Set<string>()
+  const universe: CoinInfo[] = []
+
+  for (const coin of TOP_COINS) {
+    seen.add(coin.symbol.toUpperCase())
+    universe.push(coin)
+  }
+
+  for (const sym of dynamicSymbols) {
+    const norm = normalizeSymbol(sym)
+    if (!seen.has(norm)) {
+      seen.add(norm)
+      universe.push(resolveCoinInfo(norm))
+    }
+  }
+
+  return universe
 }

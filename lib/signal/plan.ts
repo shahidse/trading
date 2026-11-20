@@ -428,14 +428,24 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
 
   // ---------- LONG ----------
   if (direction === 'LONG') {
-    // 1. Anti-chasing filter: Do not buy into impulse exhaustion
+    // 1. Anti-chasing filter: Do not buy into impulse exhaustion,
+    //    unless this is a fresh Volatility Squeeze or High-RVOL breakout ignition.
     const rsi = rsiValue ?? 50
     const percentB = bollingerPercentB ?? 0.5
     const emaDev = emaDeviationPct ?? 0
 
-    const isOverbought = rsi > config.chase.maxRsi
+    const isConfirmedVolumeBreakout =
+      Boolean(bollingerSqueeze) || (rvol != null && rvol >= 1.8) || Boolean(supertrendFlip)
+    const effectiveMaxRsi = isConfirmedVolumeBreakout
+      ? Math.max(config.chase.maxRsi, 76)
+      : config.chase.maxRsi
+    const effectiveMaxEmaDevPct = isConfirmedVolumeBreakout
+      ? Math.max(config.chase.maxEmaFastDeviationPct, 3.5)
+      : config.chase.maxEmaFastDeviationPct
+
+    const isOverbought = rsi > effectiveMaxRsi
     const isBollingerStretched = percentB > config.chase.maxBollingerB
-    const isEmaOverextended = emaDev > config.chase.maxEmaFastDeviationPct / 100
+    const isEmaOverextended = emaDev > effectiveMaxEmaDevPct / 100
 
     const isChasingImpulse = isOverbought && (isBollingerStretched || isEmaOverextended)
 
@@ -450,7 +460,7 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
         protectiveStop,
         rationale: [
           ...context,
-          `Anti-chasing filter: RSI (${round(rsi, 1)}) > ${config.chase.maxRsi} with Bollinger %B (${round(percentB, 2)}) > ${config.chase.maxBollingerB}.`,
+          `Anti-chasing filter: RSI (${round(rsi, 1)}) > ${effectiveMaxRsi} with Bollinger %B (${round(percentB, 2)}) > ${config.chase.maxBollingerB}.`,
           'Setup is bullish but buying here lacks precision. Wait for retest of value support (EMA 20 / VWAP).',
         ],
       }

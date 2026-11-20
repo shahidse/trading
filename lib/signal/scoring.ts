@@ -27,10 +27,20 @@ type Definition = {
   meta?: Record<string, unknown>
 }
 
-/** How much to scale a group's weight given the current ADX regime. */
-function tiltFactor(group: IndicatorGroup, regime: TrendRegime): number {
+/** How much to scale a group's weight given the current ADX regime and breakout momentum. */
+function tiltFactor(
+  group: IndicatorGroup,
+  regime: TrendRegime,
+  isBreakoutExpansion = false,
+): number {
   const r = config.regime
-  if (group === 'neutral' || regime === 'unknown' || regime === 'transitioning') return 1
+  if (group === 'neutral') return 1
+  // When price is breaking out of a low-ADX range on volume/SuperTrend flip,
+  // ADX lags the breakout by several bars — do not penalize trend indicators.
+  if (isBreakoutExpansion) {
+    return group === 'trend' ? 1.25 : 0.75
+  }
+  if (regime === 'unknown' || regime === 'transitioning') return 1
   if (regime === 'trending') {
     return group === 'trend' ? r.trendTilt : r.meanReversionTilt
   }
@@ -78,7 +88,10 @@ function buildRegime(bundle: IndicatorBundle): RegimeInfo {
   }
 }
 
-function buildConfluence(entries: IndicatorScore[]): ConfluenceInfo {
+function buildConfluence(
+  entries: IndicatorScore[],
+  isBreakoutExpansion = false,
+): ConfluenceInfo {
   const c = config.confluence
 
   const bullish = entries.filter((e) => e.raw >= c.agreeThreshold).length
@@ -86,13 +99,28 @@ function buildConfluence(entries: IndicatorScore[]): ConfluenceInfo {
   const agreeing = Math.max(bullish, bearish)
   const conflicting = Math.min(bullish, bearish)
 
+  // During a volume-backed trend breakout, mean-reversion oscillators (RSI/Bollinger/StochRSI)
+  // naturally read "overbought" (negative). Do not treat oscillator stretch as a trend conflict
+  // when the trend & volume indicators themselves have zero bearish conflict.
+  const bearishTrendOrContext = entries.filter(
+    (e) => e.group !== 'mean-reversion' && e.raw <= -c.agreeThreshold,
+  ).length
+  const bullishTrendOrContext = entries.filter(
+    (e) => e.group !== 'mean-reversion' && e.raw >= c.agreeThreshold,
+  ).length
+  const isPureBreakoutStretch =
+    isBreakoutExpansion && bullishTrendOrContext >= 3 && bearishTrendOrContext === 0
+
   let verdict: ConfluenceInfo['verdict'] = 'mixed'
   let multiplier = 1
 
-  if (conflicting >= c.conflictDampenCount) {
+  if (agreeing >= c.strongAgreementCount && (conflicting < c.conflictDampenCount || isPureBreakoutStretch)) {
+    verdict = 'strong-agreement'
+    multiplier = c.agreementBoost
+  } else if (conflicting >= c.conflictDampenCount && !isPureBreakoutStretch) {
     verdict = 'conflict'
     multiplier = c.conflictDampen
-  } else if (agreeing >= c.strongAgreementCount) {
+  } else if (isPureBreakoutStretch && bullishTrendOrContext >= 4) {
     verdict = 'strong-agreement'
     multiplier = c.agreementBoost
   }
@@ -221,9 +249,35 @@ export function scoreIndicators(bundle: IndicatorBundle): ScoringResult {
     meta: d.meta,
   }))
 
+  // Detect fresh volume-backed breakout out of a low-ADX range so lagging ADX
+  // or overbought oscillators don't suppress early breakout signals.
+  const bullishTrendCount = definitions.filter(
+    (d) => d.group === 'trend' && d.raw >= config.confluence.agreeThreshold,
+  ).length
+  const bearishTrendCount = definitions.filter(
+    (d) => d.group === 'trend' && d.raw <= -config.confluence.agreeThreshold,
+  ).length
+  const hasVolumeSurge =
+    bundle.volume != null &&
+    bundle.volume.score > 0 &&
+    (bundle.volume.rvol >= 1.4 || bundle.volume.volumeRatio >= 1.4)
+  const hasFreshTrendCatalyst =
+    Boolean(bundle.supertrend?.flipped && bundle.supertrend.direction === 'bullish') ||
+    Boolean(bundle.bollinger?.squeeze && (bundle.bollinger?.percentB ?? 0.5) >= 0.85)
+  const isBreakoutExpansion =
+    bullishTrendCount >= 2 &&
+    bearishTrendCount === 0 &&
+    (hasVolumeSurge || hasFreshTrendCatalyst)
+
   let totalWeight = 0
   for (const entry of entries) {
-    entry.weight = entry.baseWeight * tiltFactor(entry.group, regime.regime)
+    entry.weight =
+      entry.baseWeight *
+      tiltFactor(
+        entry.group,
+        regime.regime,
+        isBreakoutExpansion && regime.regime !== 'trending',
+      )
     totalWeight += entry.weight
   }
 
@@ -236,7 +290,7 @@ export function scoreIndicators(bundle: IndicatorBundle): ScoringResult {
   }
 
   // --- 3: confluence boost / dampening ---
-  const confluence = buildConfluence(entries)
+  const confluence = buildConfluence(entries, isBreakoutExpansion)
   composite = round(Math.max(-100, Math.min(100, composite * confluence.multiplier)), 1)
 
   const reasons: string[] = []
