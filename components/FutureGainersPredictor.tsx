@@ -10,6 +10,7 @@ import type {
 import { formatUsd, formatPkr, DEFAULT_PKR_RATE } from '@/lib/currency'
 import { CardSkeleton } from '@/components/Loader'
 import { SquarePostModal } from '@/components/SquarePostModal'
+import { TargetProfitConfigBar, TargetProfitMiniSummary } from '@/components/TargetProfitPlanner'
 
 type SortOption = 'confidence' | 'upside' | 'riskReward'
 
@@ -436,6 +437,9 @@ export function FutureGainersPredictor({
             </select>
           </div>
         </div>
+
+        {/* Synced USDT Target Profit Goal Config Bar */}
+        <TargetProfitConfigBar label="Target Profit Goal" />
       </div>
 
       {/* Loading & Error States */}
@@ -673,6 +677,14 @@ export function FutureGainersPredictor({
                         : `+$${pred.profitEstimate1kUsd.min} ~ +$${pred.profitEstimate1kUsd.max}`}
                     </span>
                   </div>
+
+                  {/* Custom USDT Profit Goal Levels */}
+                  <TargetProfitMiniSummary
+                    entryPrice={pred.currentPrice}
+                    signalStopLoss={pred.stopLossPrice}
+                    signalTakeProfit={pred.targetPriceLow}
+                    baseCoin={pred.base}
+                  />
 
                   {/* AI Thesis & Catalyst Explanation */}
                   <div className="mt-3 text-xs space-y-1.5">

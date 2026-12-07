@@ -1,5 +1,6 @@
 import { config } from '@/lib/config'
 import { getSetting, setSetting } from '@/lib/db/client'
+import type { TargetProfitMode } from '@/lib/exchange/allocation'
 import type { SupportedExchangeId } from '@/lib/exchange/broker'
 
 /**
@@ -40,6 +41,16 @@ export type ExchangeSettings = {
   useOcoBracket: boolean
   /** Reversal scalping mode: capture intraday bullish candle bounces in downtrends. */
   reversalScalpMode: boolean
+  /** Informational target profit goal in USDT (e.g. 3 or 5 USDT). */
+  targetProfitUsd?: number
+  /** Capital deployed in USDT for target profit calculations. */
+  targetProfitInvestmentUsd?: number
+  /** Calculation mode: 'fixed-investment' or 'signal-targets'. */
+  targetProfitMode?: TargetProfitMode
+  /** Reward:Risk ratio used to derive stop-loss in fixed-investment mode. */
+  targetProfitRiskReward?: number
+  /** Factor 0.2% round-trip spot trading fees into USDT target calculations. */
+  targetProfitIncludeFees?: boolean
   credentialSource?: 'env' | 'fast-connect' | 'none'
 }
 
@@ -56,6 +67,11 @@ export type PublicExchangeSettings = {
   maxDailyTrades: number
   useOcoBracket: boolean
   reversalScalpMode: boolean
+  targetProfitUsd: number
+  targetProfitInvestmentUsd: number
+  targetProfitMode: TargetProfitMode
+  targetProfitRiskReward: number
+  targetProfitIncludeFees: boolean
   apiKeySet: boolean
   secretSet: boolean
   passwordSet: boolean
@@ -85,6 +101,11 @@ function envDefaults(): ExchangeSettings {
     maxDailyTrades: config.exchange.maxDailyTrades,
     useOcoBracket: config.exchange.useOcoBracket,
     reversalScalpMode: config.exchange.reversalScalpMode,
+    targetProfitUsd: config.exchange.targetProfitUsd,
+    targetProfitInvestmentUsd: config.exchange.targetProfitInvestmentUsd,
+    targetProfitMode: config.exchange.targetProfitMode,
+    targetProfitRiskReward: config.exchange.targetProfitRiskReward,
+    targetProfitIncludeFees: config.exchange.targetProfitIncludeFees,
     credentialSource: hasEnv ? 'env' : 'none',
   }
 }
@@ -134,6 +155,17 @@ export function mergeStored(raw: unknown, base: ExchangeSettings): ExchangeSetti
     maxDailyTrades: num(r.maxDailyTrades, base.maxDailyTrades),
     useOcoBracket: bool(r.useOcoBracket, base.useOcoBracket),
     reversalScalpMode: bool(r.reversalScalpMode, base.reversalScalpMode),
+    targetProfitUsd: num(r.targetProfitUsd, base.targetProfitUsd ?? 5),
+    targetProfitInvestmentUsd: num(
+      r.targetProfitInvestmentUsd,
+      base.targetProfitInvestmentUsd ?? num(r.notionalUsd, base.notionalUsd),
+    ),
+    targetProfitMode:
+      r.targetProfitMode === 'signal-targets' || r.targetProfitMode === 'fixed-investment'
+        ? r.targetProfitMode
+        : (base.targetProfitMode ?? 'fixed-investment'),
+    targetProfitRiskReward: num(r.targetProfitRiskReward, base.targetProfitRiskReward ?? 2.0),
+    targetProfitIncludeFees: bool(r.targetProfitIncludeFees, base.targetProfitIncludeFees ?? false),
     credentialSource,
   }
 }
@@ -184,6 +216,12 @@ export function publicExchangeSettings(
     maxDailyTrades: settings.maxDailyTrades,
     useOcoBracket: settings.useOcoBracket,
     reversalScalpMode: settings.reversalScalpMode,
+    targetProfitUsd: settings.targetProfitUsd ?? config.exchange.targetProfitUsd,
+    targetProfitInvestmentUsd:
+      settings.targetProfitInvestmentUsd ?? settings.notionalUsd ?? config.exchange.targetProfitInvestmentUsd,
+    targetProfitMode: settings.targetProfitMode ?? config.exchange.targetProfitMode,
+    targetProfitRiskReward: settings.targetProfitRiskReward ?? config.exchange.targetProfitRiskReward,
+    targetProfitIncludeFees: settings.targetProfitIncludeFees ?? config.exchange.targetProfitIncludeFees,
     apiKeySet: Boolean(settings.apiKey),
     secretSet: Boolean(settings.secret),
     passwordSet: Boolean(settings.password && settings.password.trim() !== ''),

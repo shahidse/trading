@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { ScannedHotCoin, ScannerResult } from '@/lib/data/scanner'
 import { readJson } from '@/lib/utils'
 import { HotCoinsRadarSkeleton, Spinner } from '@/components/Loader'
+import { TargetProfitConfigBar, TargetProfitMiniSummary } from '@/components/TargetProfitPlanner'
 
 type HotCoinsRadarProps = {
   activeSymbol: string
@@ -165,6 +166,11 @@ export function HotCoinsRadar({ activeSymbol, onSelectSymbol }: HotCoinsRadarPro
             {cat}
           </button>
         ))}
+      </div>
+
+      {/* Synced USDT Target Profit Goal Config Bar */}
+      <div className="mt-2.5">
+        <TargetProfitConfigBar label="Target Profit Goal" />
       </div>
 
       {/* View Mode & Setup Count Toolbar */}
@@ -418,6 +424,14 @@ export function HotCoinsRadar({ activeSymbol, onSelectSymbol }: HotCoinsRadarPro
                       +${coin.expectedGainPer1k} ~ +${coin.expectedGainMaxPer1k}
                     </span>
                   </div>
+
+                  {/* Custom USDT Profit Goal Levels */}
+                  <TargetProfitMiniSummary
+                    entryPrice={coin.entryPrice ?? coin.price}
+                    signalStopLoss={coin.stopLossPrice ?? coin.price * 0.98}
+                    signalTakeProfit={coin.targetPrice}
+                    baseCoin={coin.base}
+                  />
                 </div>
 
                 {/* Predicted action badge & 1-click select */}

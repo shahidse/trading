@@ -7,6 +7,8 @@ import { readJson } from '@/lib/utils'
 import { ExchangeSettingsSkeleton, ButtonSpinner } from '@/components/Loader'
 
 import { SUPPORTED_EXCHANGES, type SupportedExchangeId } from '@/lib/exchange/broker'
+import type { TargetProfitMode } from '@/lib/exchange/allocation'
+import { persistLocalTargetProfitConfig } from '@/hooks/useTargetProfitConfig'
 
 type PublicExchangeSettings = {
   exchangeId?: SupportedExchangeId
@@ -20,6 +22,11 @@ type PublicExchangeSettings = {
   maxDailyTrades: number
   useOcoBracket: boolean
   reversalScalpMode: boolean
+  targetProfitUsd?: number
+  targetProfitInvestmentUsd?: number
+  targetProfitMode?: TargetProfitMode
+  targetProfitRiskReward?: number
+  targetProfitIncludeFees?: boolean
   apiKeySet: boolean
   secretSet: boolean
   passwordSet?: boolean
@@ -64,6 +71,11 @@ export function ExchangeSettingsCard() {
   const [maxDailyTrades, setMaxDailyTrades] = useState('5')
   const [useOcoBracket, setUseOcoBracket] = useState(true)
   const [reversalScalpMode, setReversalScalpMode] = useState(false)
+  const [targetProfitUsd, setTargetProfitUsd] = useState('5')
+  const [targetProfitInvestmentUsd, setTargetProfitInvestmentUsd] = useState('100')
+  const [targetProfitMode, setTargetProfitMode] = useState<TargetProfitMode>('fixed-investment')
+  const [targetProfitRiskReward, setTargetProfitRiskReward] = useState('2')
+  const [targetProfitIncludeFees, setTargetProfitIncludeFees] = useState(false)
   const [apiKey, setApiKey] = useState('')
   const [apiKeyTouched, setApiKeyTouched] = useState(false)
   const [apiKeySet, setApiKeySet] = useState(false)
@@ -88,6 +100,11 @@ export function ExchangeSettingsCard() {
     setMaxDailyTrades(String(settings.maxDailyTrades ?? 5))
     setUseOcoBracket(settings.useOcoBracket ?? true)
     setReversalScalpMode(settings.reversalScalpMode ?? false)
+    setTargetProfitUsd(String(settings.targetProfitUsd ?? 5))
+    setTargetProfitInvestmentUsd(String(settings.targetProfitInvestmentUsd ?? settings.notionalUsd ?? 100))
+    setTargetProfitMode(settings.targetProfitMode ?? 'fixed-investment')
+    setTargetProfitRiskReward(String(settings.targetProfitRiskReward ?? 2))
+    setTargetProfitIncludeFees(Boolean(settings.targetProfitIncludeFees))
     setApiKey('')
     setApiKeyTouched(false)
     setApiKeySet(settings.apiKeySet)
@@ -139,6 +156,11 @@ export function ExchangeSettingsCard() {
           maxDailyTrades: Number(maxDailyTrades),
           useOcoBracket,
           reversalScalpMode,
+          targetProfitUsd: Math.max(0.1, Number(targetProfitUsd) || 5),
+          targetProfitInvestmentUsd: Math.max(1, Number(targetProfitInvestmentUsd) || Number(notionalUsd) || 100),
+          targetProfitMode,
+          targetProfitRiskReward: Math.max(0.25, Number(targetProfitRiskReward) || 2),
+          targetProfitIncludeFees,
           ...(apiKeyTouched ? { apiKey } : {}),
           ...(secretTouched ? { secret } : {}),
           ...(passwordTouched ? { password } : {}),
@@ -146,6 +168,13 @@ export function ExchangeSettingsCard() {
         }),
       })
       await readJson(response)
+      persistLocalTargetProfitConfig({
+        targetProfitUsd: Math.max(0.1, Number(targetProfitUsd) || 5),
+        investmentUsd: Math.max(1, Number(targetProfitInvestmentUsd) || Number(notionalUsd) || 100),
+        mode: targetProfitMode,
+        riskRewardRatio: Math.max(0.25, Number(targetProfitRiskReward) || 2),
+        includeFees: targetProfitIncludeFees,
+      })
       await load()
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
@@ -324,6 +353,103 @@ export function ExchangeSettingsCard() {
                 </p>
               </div>
             </label>
+
+            {/* Target Profit (USDT Goal) Planner Config — Info Only */}
+            <div className="sm:col-span-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-ink flex items-center gap-1.5">
+                    <span>🎯</span>
+                    <span>USDT Target Profit Goal Planner</span>
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-subtle">
+                    Configure how much USDT you want to earn per trade (e.g. 3 USDT or 5 USDT). Dashboard trade plans, Hot Coins, and AI predictions will calculate your exact Entry, Take Profit, Stop Loss, and Risk automatically.
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-up">
+                  Info Only · Safe
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label>
+                  <span className={labelClass}>Target Profit (USDT)</span>
+                  <input
+                    type="number"
+                    min={0.5}
+                    step={0.5}
+                    value={targetProfitUsd}
+                    onChange={(event) => setTargetProfitUsd(event.target.value)}
+                    placeholder="e.g. 3 or 5"
+                    className={inputClass}
+                  />
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {[3, 5, 10, 25].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setTargetProfitUsd(String(preset))}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                          Number(targetProfitUsd) === preset
+                            ? 'bg-emerald-500 text-white'
+                            : 'border border-line bg-surface text-muted hover:text-ink'
+                        }`}
+                      >
+                        +${preset}
+                      </button>
+                    ))}
+                  </div>
+                </label>
+
+                <label>
+                  <span className={labelClass}>Capital per Trade (USDT)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={10}
+                    value={targetProfitInvestmentUsd}
+                    onChange={(event) => setTargetProfitInvestmentUsd(event.target.value)}
+                    placeholder="e.g. 100"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label>
+                  <span className={labelClass}>Calculation Mode</span>
+                  <select
+                    value={targetProfitMode}
+                    onChange={(event) => setTargetProfitMode(event.target.value as TargetProfitMode)}
+                    className={inputClass}
+                  >
+                    <option value="fixed-investment">Fixed Capital → Calc TP &amp; SL</option>
+                    <option value="signal-targets">Signal TP/SL → Calc Capital</option>
+                  </select>
+                </label>
+
+                <label>
+                  <span className={labelClass}>Goal Risk : Reward</span>
+                  <input
+                    type="number"
+                    min={0.5}
+                    max={10}
+                    step={0.5}
+                    value={targetProfitRiskReward}
+                    onChange={(event) => setTargetProfitRiskReward(event.target.value)}
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={targetProfitIncludeFees}
+                  onChange={(event) => setTargetProfitIncludeFees(event.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-line bg-surface accent-emerald-500"
+                />
+                <span>Include 0.2% Binance Spot round-trip fees (0.1% buy + 0.1% sell) in TP &amp; SL calculations</span>
+              </label>
+            </div>
 
             {/* Multi-Exchange Selector Dropdown / Cards */}
             <div className="sm:col-span-3 mt-2">

@@ -245,6 +245,18 @@ export const config = {
     useOcoBracket: bool(process.env.USE_OCO_BRACKET, true),
     /** Reversal scalping mode: allows BUY on strong bullish candle patterns / oversold bounce even in downtrends (default: false). */
     reversalScalpMode: bool(process.env.REVERSAL_SCALP_MODE, false),
+    /** Informational target profit goal per trade in USDT (e.g. 3 or 5 USDT). */
+    targetProfitUsd: num(process.env.TARGET_PROFIT_USD, 5),
+    /** Investment budget used for target profit goal calculations (defaults to notionalUsd). */
+    targetProfitInvestmentUsd: num(process.env.TARGET_PROFIT_INVESTMENT_USD, num(process.env.TRADE_NOTIONAL_USD, 100)),
+    /** Target profit calculation mode: 'fixed-investment' (solve TP/SL) or 'signal-targets' (solve required capital). */
+    targetProfitMode: (
+      process.env.TARGET_PROFIT_MODE === 'signal-targets' ? 'signal-targets' : 'fixed-investment'
+    ) as 'fixed-investment' | 'signal-targets',
+    /** Reward:Risk ratio used to derive Stop Loss for fixed-investment USDT profit goal (default 2.0). */
+    targetProfitRiskReward: num(process.env.TARGET_PROFIT_RR, 2.0),
+    /** Whether to factor 0.2% round-trip Binance spot fees into USDT profit goal calculations. */
+    targetProfitIncludeFees: bool(process.env.TARGET_PROFIT_INCLUDE_FEES, false),
   },
 
   /** Broker partner rebate IDs across exchanges */

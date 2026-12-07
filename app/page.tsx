@@ -571,7 +571,11 @@ export default function Page() {
                   <div className="space-y-6 lg:col-span-5 xl:col-span-5 2xl:col-span-4">
                     {latest ? (
                       <>
-                        <TradePlanCard plan={latest.plan} />
+                        <TradePlanCard
+                          plan={latest.plan}
+                          currentPrice={ws.ticker?.price ?? price?.price ?? latest.price}
+                          symbol={selectedSymbol}
+                        />
                         <SignalCard signal={latest} />
                       </>
                     ) : loading ? (
@@ -668,7 +672,11 @@ export default function Page() {
             {/* View: Trade Plan & Action */}
             {activeSidebarNav === 'plan' && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                {latest && <TradePlanCard plan={latest.plan} />}
+                {latest && <TradePlanCard
+                          plan={latest.plan}
+                          currentPrice={ws.ticker?.price ?? price?.price ?? latest.price}
+                          symbol={selectedSymbol}
+                        />}
                 {latest && <SignalCard signal={latest} />}
               </div>
             )}
@@ -785,7 +793,11 @@ export default function Page() {
                 </div>
               ) : latest ? (
                 <>
-                  <TradePlanCard plan={latest.plan} />
+                  <TradePlanCard
+                          plan={latest.plan}
+                          currentPrice={ws.ticker?.price ?? price?.price ?? latest.price}
+                          symbol={selectedSymbol}
+                        />
                   <SignalCard signal={latest} />
                   <div className="rounded-2xl border border-line bg-surface p-1 shadow-xs">
                     <SignalHistory signals={signals} />
@@ -976,7 +988,11 @@ export default function Page() {
               <div className={`space-y-3.5 pr-1 ${mobileInspectorOpen ? 'max-h-[520px] overflow-y-auto block' : 'hidden lg:block'}`}>
                 {activeInspectorTab === 'plan' && latest && (
                   <>
-                    <TradePlanCard plan={latest.plan} />
+                    <TradePlanCard
+                          plan={latest.plan}
+                          currentPrice={ws.ticker?.price ?? price?.price ?? latest.price}
+                          symbol={selectedSymbol}
+                        />
                     <SignalCard signal={latest} />
                   </>
                 )}
@@ -1105,7 +1121,11 @@ export default function Page() {
 
             {/* Bento Cell 2: Actionable Trade Plan (4 cols) */}
             <div id="bento-plan" className="lg:col-span-4 rounded-3xl border border-line bg-surface p-2 shadow-sm flex flex-col justify-between">
-              {latest && <TradePlanCard plan={latest.plan} />}
+              {latest && <TradePlanCard
+                          plan={latest.plan}
+                          currentPrice={ws.ticker?.price ?? price?.price ?? latest.price}
+                          symbol={selectedSymbol}
+                        />}
             </div>
 
             {/* Bento Cell 3: Signal Score & Confidence (5 cols) */}
@@ -1241,7 +1261,11 @@ export default function Page() {
                   : 'hidden xl:block'
               }`}
             >
-              {latest && <TradePlanCard plan={latest.plan} />}
+              {latest && <TradePlanCard
+                          plan={latest.plan}
+                          currentPrice={ws.ticker?.price ?? price?.price ?? latest.price}
+                          symbol={selectedSymbol}
+                        />}
               {latest && <SignalCard signal={latest} />}
               {latest && <IndicatorPanel indicators={latest.indicators} />}
               <div className="grid grid-cols-1 gap-4">

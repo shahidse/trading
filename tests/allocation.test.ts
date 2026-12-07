@@ -3,6 +3,7 @@ import {
   calculateMacroCryptoAllocation,
   calculateRiskBasedNotional,
   calculateStagedTargets,
+  calculateTargetProfitPlan,
   ETH_KEY_LEVELS,
 } from '@/lib/exchange/allocation'
 
@@ -82,5 +83,145 @@ describe('Capital Allocation & Sizing Engine', () => {
   it('provides reference ETH structural key levels', () => {
     expect(ETH_KEY_LEVELS.PIVOTAL_SUPPORT).toBe(2400)
     expect(ETH_KEY_LEVELS.BREAKOUT_LEVEL).toBe(2825)
+  })
+})
+
+describe('Target Profit (USDT Goal) Plan Calculator', () => {
+  it('computes Entry, Take Profit, Stop Loss, rise %, risk $, and quantity for $5 USDT goal on $100 investment', () => {
+    const plan = calculateTargetProfitPlan({
+      targetProfitUsd: 5,
+      investmentUsd: 100,
+      entryPrice: 2500,
+      riskRewardRatio: 2.0,
+      roundTripFeePct: 0,
+      mode: 'fixed-investment',
+    })
+
+    expect(plan).not.toBeNull()
+    expect(plan!.mode).toBe('fixed-investment')
+    expect(plan!.entryPrice).toBe(2500)
+    expect(plan!.takeProfitPrice).toBe(2625) // +5%
+    expect(plan!.stopLossPrice).toBe(2437.5) // -2.5% (2:1 R:R)
+    expect(plan!.requiredRisePct).toBe(5)
+    expect(plan!.stopLossPct).toBe(2.5)
+    expect(plan!.riskUsd).toBe(2.5)
+    expect(plan!.quantity).toBe(0.04)
+    expect(plan!.riskReward).toBe(2)
+    expect(plan!.warning).toBeUndefined()
+  })
+
+  it('adjusts TP and SL accurately when 0.2% round-trip spot fees are included', () => {
+    const plan = calculateTargetProfitPlan({
+      targetProfitUsd: 3,
+      investmentUsd: 100,
+      entryPrice: 2000,
+      riskRewardRatio: 2.0,
+      roundTripFeePct: 0.2,
+      mode: 'fixed-investment',
+    })
+
+    expect(plan).not.toBeNull()
+    // $0.20 fee -> gross needed = $3.20 (+3.20%)
+    expect(plan!.estimatedFeeUsd).toBe(0.2)
+    expect(plan!.requiredRisePct).toBe(3.2)
+    expect(plan!.takeProfitPrice).toBe(2064)
+    // SL = -1.6% -> 2000 * 0.984 = 1968, risk = $1.60 + $0.20 fee = $1.80
+    expect(plan!.stopLossPct).toBe(1.6)
+    expect(plan!.stopLossPrice).toBe(1968)
+    expect(plan!.riskUsd).toBe(1.8)
+  })
+
+  it('computes required USDT investment when using signal-targets mode', () => {
+    const plan = calculateTargetProfitPlan({
+      targetProfitUsd: 5,
+      investmentUsd: 100,
+      entryPrice: 2500,
+      signalStopLoss: 2450, // -2%
+      signalTakeProfit: 2600, // +4%
+      roundTripFeePct: 0,
+      mode: 'signal-targets',
+    })
+
+    expect(plan).not.toBeNull()
+    expect(plan!.mode).toBe('signal-targets')
+    expect(plan!.fellBackToFixed).toBe(false)
+    // To make $5 on a +4% rise, invest $125 (0.05 ETH); SL risk = 2% of $125 = $2.50
+    expect(plan!.investmentUsd).toBe(125)
+    expect(plan!.quantity).toBe(0.05)
+    expect(plan!.takeProfitPrice).toBe(2600)
+    expect(plan!.stopLossPrice).toBe(2450)
+    expect(plan!.requiredRisePct).toBe(4)
+    expect(plan!.stopLossPct).toBe(2)
+    expect(plan!.riskUsd).toBe(2.5)
+    expect(plan!.riskReward).toBe(2)
+  })
+
+  it('falls back cleanly to fixed-investment mode when signal-targets has no signal TP', () => {
+    const plan = calculateTargetProfitPlan({
+      targetProfitUsd: 3,
+      investmentUsd: 100,
+      entryPrice: 100,
+      signalTakeProfit: null,
+      signalStopLoss: null,
+      riskRewardRatio: 2.0,
+      mode: 'signal-targets',
+    })
+
+    expect(plan).not.toBeNull()
+    expect(plan!.mode).toBe('fixed-investment')
+    expect(plan!.fellBackToFixed).toBe(true)
+    expect(plan!.takeProfitPrice).toBe(103)
+    expect(plan!.stopLossPrice).toBe(98.5)
+  })
+
+  it('preserves high decimal precision for low-priced altcoins and memes (e.g. DOGE, PEPE)', () => {
+    const dogePlan = calculateTargetProfitPlan({
+      targetProfitUsd: 5,
+      investmentUsd: 100,
+      entryPrice: 0.0845,
+      riskRewardRatio: 2.0,
+    })
+
+    expect(dogePlan).not.toBeNull()
+    expect(dogePlan!.takeProfitPrice).toBeGreaterThan(0.0845)
+    expect(dogePlan!.stopLossPrice).toBeLessThan(0.0845)
+    expect(dogePlan!.takeProfitPrice).toBeCloseTo(0.0887, 4)
+    expect(dogePlan!.stopLossPrice).toBeCloseTo(0.0824, 4)
+
+    const pepePlan = calculateTargetProfitPlan({
+      targetProfitUsd: 3,
+      investmentUsd: 100,
+      entryPrice: 0.0000125,
+      riskRewardRatio: 2.0,
+    })
+
+    expect(pepePlan).not.toBeNull()
+    expect(pepePlan!.takeProfitPrice).toBeGreaterThan(0.0000125)
+    expect(pepePlan!.stopLossPrice).toBeLessThan(0.0000125)
+  })
+
+  it('emits an advisory warning when the target requires a >25% move', () => {
+    const plan = calculateTargetProfitPlan({
+      targetProfitUsd: 10,
+      investmentUsd: 20, // requires +50% move
+      entryPrice: 100,
+      riskRewardRatio: 2.0,
+    })
+
+    expect(plan).not.toBeNull()
+    expect(plan!.requiredRisePct).toBe(50)
+    expect(plan!.warning).toBeDefined()
+  })
+
+  it('returns null on invalid non-positive inputs', () => {
+    expect(
+      calculateTargetProfitPlan({ targetProfitUsd: 0, investmentUsd: 100, entryPrice: 2500 }),
+    ).toBeNull()
+    expect(
+      calculateTargetProfitPlan({ targetProfitUsd: 5, investmentUsd: 0, entryPrice: 2500 }),
+    ).toBeNull()
+    expect(
+      calculateTargetProfitPlan({ targetProfitUsd: 5, investmentUsd: 100, entryPrice: 0 }),
+    ).toBeNull()
   })
 })

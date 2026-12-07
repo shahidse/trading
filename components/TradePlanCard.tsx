@@ -1,5 +1,8 @@
+'use client'
+
 import { formatPrice } from '@/lib/format'
 import type { TradePlan } from '@/lib/types'
+import { TargetProfitPlanner } from '@/components/TargetProfitPlanner'
 
 const ACTION_STYLES: Record<
   TradePlan['action'],
@@ -57,8 +60,17 @@ function Level({
 }
 
 /** The "what do I actually do" card: entry, stop-loss, take-profit. */
-export function TradePlanCard({ plan }: { plan: TradePlan }) {
+export function TradePlanCard({
+  plan,
+  currentPrice,
+  symbol,
+}: {
+  plan: TradePlan
+  currentPrice?: number | null
+  symbol?: string
+}) {
   const styles = ACTION_STYLES[plan.action]
+  const anchorEntry = plan.levels?.entry ?? currentPrice ?? null
 
   return (
     <section className={`rounded-2xl border ${styles.border} ${styles.bg} p-4 sm:p-6`}>
@@ -178,6 +190,14 @@ export function TradePlanCard({ plan }: { plan: TradePlan }) {
           </div>
         </div>
       ) : null}
+
+      {/* Custom USDT Target Profit Goal Calculator (Entry, SL, TP, Rise %, Risk) */}
+      <TargetProfitPlanner
+        entryPrice={anchorEntry}
+        signalStopLoss={plan.levels?.stopLoss ?? plan.protectiveStop ?? null}
+        signalTakeProfit={plan.levels?.takeProfit ?? null}
+        symbol={symbol}
+      />
 
       <div className="mt-5 grid gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">
         <div>

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { verifyMessage } from 'viem'
+import { config } from '@/lib/config'
 import { getDb } from '@/lib/db/client'
 import {
   saasUsers,
@@ -428,6 +429,12 @@ export function getPublicTenantVaultConfig(
     maxDailyTrades: resolved.maxDailyTrades,
     useOcoBracket: resolved.useOcoBracket,
     reversalScalpMode: resolved.reversalScalpMode,
+    targetProfitUsd: resolved.targetProfitUsd ?? config.exchange.targetProfitUsd,
+    targetProfitInvestmentUsd:
+      resolved.targetProfitInvestmentUsd ?? resolved.notionalUsd ?? config.exchange.targetProfitInvestmentUsd,
+    targetProfitMode: resolved.targetProfitMode ?? config.exchange.targetProfitMode,
+    targetProfitRiskReward: resolved.targetProfitRiskReward ?? config.exchange.targetProfitRiskReward,
+    targetProfitIncludeFees: resolved.targetProfitIncludeFees ?? config.exchange.targetProfitIncludeFees,
     apiKeySet: Boolean(resolved.apiKey),
     secretSet: Boolean(resolved.secret),
     passwordSet: Boolean(resolved.password),
